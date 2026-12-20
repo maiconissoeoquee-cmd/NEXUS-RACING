@@ -56,7 +56,13 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     }
 
     @Override protected void onPause() {
-        if (surface!=null) surface.onPause();
+        // Never leave throttle/steering latched when Android backgrounds the activity.
+        if (overlay != null) overlay.pauseForLifecycle();
+        else if (surface != null) {
+            surface.setInput(0.0f, 0.0f, 0.0f, 0.0f);
+            surface.setGamePaused(true);
+        }
+        if (surface != null) surface.onPause();
         super.onPause();
     }
 

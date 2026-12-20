@@ -93,6 +93,13 @@ final class NexusOverlay extends View {
         invalidate();
     }
 
+    void pauseForLifecycle() {
+        if (screen == DRIVE) screen = PAUSE;
+        releaseControls();
+        if (listener != null) listener.onPauseChanged(true);
+        invalidate();
+    }
+
     private float w() { return getWidth(); }
     private float h() { return getHeight(); }
     private float unit() { return Math.max(0.75f, Math.min(w() / 1000.0f, h() / 560.0f)); }

@@ -52,16 +52,22 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "package: name='com.nexus.racing'|launchable-activity: name='com.nexus.racing.MainActivity'"
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub's Linux hosted VM may not expose KVM; emulator explicitly supports TCG fallback.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 35
           arch: x86_64
           profile: pixel_2
           script: |
+            set -euo pipefail
+            adb wait-for-device
+            adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm path com.nexus.racing
+            test -n "$(adb shell pm path com.nexus.racing)"
             adb shell am start -W -n com.nexus.racing/.MainActivity
             sleep 8
-            adb shell pidof com.nexus.racing
+            test -n "$(adb shell pidof com.nexus.racing)"
             if adb logcat -d | grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed'; then
               echo 'Runtime startup check failed.'
               exit 1

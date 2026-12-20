@@ -8,3 +8,6 @@ add_executable(vehicle_physics_tests
 target_include_directories(vehicle_physics_tests PRIVATE ../../app/src/main/cpp)
 enable_testing()
 add_test(NAME vehicle_physics_tests COMMAND vehicle_physics_tests)
+
+# Keep regression assertions enabled even when CI configures Release (NDEBUG).
+target_compile_options(vehicle_physics_tests PRIVATE -UNDEBUG)

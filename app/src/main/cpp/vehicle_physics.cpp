@@ -6,8 +6,9 @@
 namespace nexus {
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
-float ClampInput(float value) { return std::clamp(value, 0.0f, 1.0f); }
-float ClampSteering(float value) { return std::clamp(value, -1.0f, 1.0f); }
+float FiniteOrZero(float value) { return std::isfinite(value) ? value : 0.0f; }
+float ClampInput(float value) { return std::clamp(FiniteOrZero(value), 0.0f, 1.0f); }
+float ClampSteering(float value) { return std::clamp(FiniteOrZero(value), -1.0f, 1.0f); }
 }
 
 float MaxSpeedForVehicle(int vehicleId) {
@@ -19,8 +20,17 @@ float MaxSpeedForVehicle(int vehicleId) {
 }
 
 void StepVehicle(VehicleState& state, const DriveInput& rawInput, int vehicleId, float dt) {
+    if (!std::isfinite(dt) || dt <= 0.0f) return;
     dt = std::clamp(dt, 0.0f, 0.05f);
-    if (dt <= 0.0f) return;
+
+    // Recover deterministically if corrupted input/state reaches the simulation.
+    state.x = FiniteOrZero(state.x);
+    state.z = FiniteOrZero(state.z);
+    state.yaw = std::remainder(FiniteOrZero(state.yaw), 2.0f * kPi);
+    state.speed = std::clamp(FiniteOrZero(state.speed), 0.0f, MaxSpeedForVehicle(vehicleId));
+    state.lateralSpeed = FiniteOrZero(state.lateralSpeed);
+    state.yawRate = FiniteOrZero(state.yawRate);
+    state.driftAngle = FiniteOrZero(state.driftAngle);
 
     DriveInput input;
     input.steering = ClampSteering(rawInput.steering);
