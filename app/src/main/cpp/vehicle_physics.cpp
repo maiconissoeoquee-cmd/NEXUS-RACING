@@ -271,6 +271,13 @@ void StepVehicle(VehicleState& state, const DriveInput& rawInput, int vehicleId,
     state.z += (forwardZ * state.speed + rightZ * state.lateralSpeed) * dt;
 
     ResolveBoundaryCollision(state, rawBounds);
+    if (rawBounds.cityBuildingCollision && ResolveCityBuildingCollision(state.x, state.z)) {
+        state.collisionImpulse = std::max(state.collisionImpulse, state.speed * 0.72f);
+        state.speed *= 0.30f;
+        state.lateralSpeed *= 0.30f;
+        state.yawRate *= 0.62f;
+        state.collided = true;
+    }
     state.speed = std::clamp(state.speed, 0.0f, tuning.maxSpeedMps);
     state.lateralSpeed = std::clamp(state.lateralSpeed,
                                     -tuning.maxSpeedMps * 0.70f,

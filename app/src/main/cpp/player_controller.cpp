@@ -31,7 +31,9 @@ void StepPlayer(PlayerState& s,const PlayerInput& in,float dt,int trackId){
  const TrackSample sample=SampleTrack(trackId,TrackProgressFromZ(s.z));
  const float normalScale=1.0f/std::sqrt(1.0f+sample.centerSlopePerProgress*sample.centerSlopePerProgress);
  const float lateral=(s.x-sample.centerX)*normalScale;
- s.x=sample.centerX+std::clamp(lateral,-72.0f,72.0f)/normalScale;
+ const float roamLimit=trackId==0?90.0f:72.0f;
+ s.x=sample.centerX+std::clamp(lateral,-roamLimit,roamLimit)/normalScale;
+ if(trackId==0 && ResolveCityBuildingCollision(s.x,s.z)) s.speed*=0.18f;
  if(s.speed>0.08f)s.walkPhase=std::remainder(s.walkPhase+s.speed*dt*2.35f,2.0f*kPi);
 }
 }  // namespace nexus

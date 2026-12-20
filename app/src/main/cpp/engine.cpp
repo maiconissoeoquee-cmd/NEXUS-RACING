@@ -387,29 +387,79 @@ void buildRoadChunk(std::vector<Vertex>& out, int trackId,
 }
 void buildCityProps(std::vector<Vertex>& out, float startProgress, float endProgress) {
     const float half=nexus::GetTrackDefinition(0).roadHalfWidthMeters;
-    for (float p=startProgress+18.0f;p<endProgress;p+=42.0f) {
-        const int index=std::abs(static_cast<int>(p/42.0f));
+
+    // Parallel avenues create alternate driving routes beside the main boulevard.
+    for (float side : {-1.0f,1.0f}) {
+        for (float p=startProgress;p<endProgress;p+=18.0f) {
+            const float nextP=std::min(endProgress,p+18.0f);
+            const float center=side*58.0f;
+            quad(out,trackPoint(0,p,center-4.5f,0.035f),
+                 trackPoint(0,p,center+4.5f,0.035f),
+                 trackPoint(0,nextP,center+4.5f,0.035f),
+                 trackPoint(0,nextP,center-4.5f,0.035f),0.105f,0.115f,0.13f);
+            if (static_cast<int>(std::floor(p/18.0f))%3==0) {
+                quad(out,trackPoint(0,p,center-0.10f,0.052f),
+                     trackPoint(0,p,center+0.10f,0.052f),
+                     trackPoint(0,std::min(nextP,p+7.0f),center+0.10f,0.052f),
+                     trackPoint(0,std::min(nextP,p+7.0f),center-0.10f,0.052f),
+                     0.83f,0.78f,0.60f);
+            }
+        }
+    }
+
+    // Cross streets join both avenues to the central boulevard.
+    const int firstCross=static_cast<int>(std::ceil(startProgress/126.0f));
+    for (int crossIndex=firstCross;;++crossIndex) {
+        const float p=static_cast<float>(crossIndex)*126.0f;
+        if (p>=endProgress) break;
+        if (p<startProgress+8.0f || p>nexus::kTrackLengthMeters-8.0f) continue;
+        quad(out,trackPoint(0,p-4.2f,-88.0f,0.045f),
+             trackPoint(0,p-4.2f,88.0f,0.045f),
+             trackPoint(0,p+4.2f,88.0f,0.045f),
+             trackPoint(0,p+4.2f,-88.0f,0.045f),0.10f,0.11f,0.13f);
+        for (int stripe=0;stripe<7;++stripe) {
+            const float lateral=-8.4f+static_cast<float>(stripe)*2.8f;
+            quad(out,trackPoint(0,p-3.2f,lateral,0.07f),
+                 trackPoint(0,p-3.2f,lateral+1.25f,0.07f),
+                 trackPoint(0,p-2.0f,lateral+1.25f,0.07f),
+                 trackPoint(0,p-2.0f,lateral,0.07f),0.86f,0.84f,0.76f);
+        }
+    }
+
+    // Align facade rows globally so streamed chunk boundaries do not shift them.
+    const int firstBuilding=std::max(0,static_cast<int>(std::ceil((startProgress-18.0f)/42.0f)));
+    for (int index=firstBuilding;;++index) {
+        const float p=18.0f+static_cast<float>(index)*42.0f;
+        if (p>=endProgress) break;
+        if (p<startProgress) continue;
         for (float side : {-1.0f,1.0f}) {
             const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
             const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
             const Vec3 center=trackPoint(0,p,lateral,height*0.5f);
             const float shade=0.17f+static_cast<float>(index%4)*0.035f;
             box(out,center,{10.0f,height,14.0f},shade,shade+0.025f,shade+0.055f);
-            const Vec3 window=trackPoint(0,p,lateral-side*5.02f,height*0.60f);
-            box(out,window,{0.05f,1.25f,2.1f},0.18f,0.40f,0.58f);
-            box(out,trackPoint(0,p,lateral-side*5.02f,height*0.36f),
-                {0.05f,1.25f,2.1f},0.20f,0.44f,0.62f);
-
-            // Repeating warm street lamps make the night circuit readable at speed.
-            const float lampLateral=side*(half+8.5f);
-            box(out,trackPoint(0,p,lampLateral,4.2f),
-                {0.22f,8.4f,0.22f},0.18f,0.20f,0.23f);
-            box(out,trackPoint(0,p,side*(half+7.65f),8.15f),
-                {1.85f,0.16f,0.18f},0.22f,0.24f,0.26f);
-            box(out,trackPoint(0,p,side*(half+6.85f),8.02f),
-                {0.85f,0.18f,0.62f},0.95f,0.73f,0.40f);
+            for (int floor=0;floor<2;++floor) {
+                const float windowY=height*(floor==0?0.34f:0.66f);
+                box(out,trackPoint(0,p,lateral-side*5.02f,windowY),
+                    {0.05f,1.25f,2.1f},0.18f,0.40f,0.58f);
+            }
         }
     }
+
+    // Sidewalk curbs and lighting keep the new avenues readable.
+    for (float p=startProgress;p<endProgress;p+=42.0f) {
+        for (float side : {-1.0f,1.0f}) {
+            box(out,trackPoint(0,p,side*52.5f,0.16f),
+                {0.35f,0.32f,5.0f},0.39f,0.41f,0.43f);
+            box(out,trackPoint(0,p,side*50.5f,4.1f),
+                {0.20f,8.2f,0.20f},0.16f,0.18f,0.21f);
+            box(out,trackPoint(0,p,side*49.8f,8.12f),
+                {1.5f,0.14f,0.18f},0.20f,0.22f,0.24f);
+            box(out,trackPoint(0,p,side*49.1f,7.98f),
+                {0.72f,0.16f,0.55f},0.98f,0.78f,0.48f);
+        }
+    }
+
     const float landmark=std::floor(std::max(0.0f,startProgress)/nexus::kTrackLengthMeters)*nexus::kTrackLengthMeters+540.0f;
     if (landmark>=startProgress && landmark<endProgress) {
         const Vec3 left=trackPoint(0,landmark,-12.6f,3.2f);
@@ -1504,13 +1554,24 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                     uploadVertices(playerVbo,playerVertices,GL_DYNAMIC_DRAW);
                 } else if (!playerOnFoot) {
                 nexus::TrackBounds trackBounds;
-                trackBounds.followTrackCenterline=true;
+                const bool cityFreeRoam=selectedMap==0 &&
+                    raceSession.phase==nexus::RacePhase::FreeDrive;
                 trackBounds.trackId=selectedMap;
-                trackBounds.roadHalfWidthMeters=
-                    nexus::GetTrackDefinition(selectedMap).roadHalfWidthMeters;
+                if (cityFreeRoam) {
+                    trackBounds.followTrackCenterline=false;
+                    trackBounds.minX=-96.0f; trackBounds.maxX=96.0f;
+                    trackBounds.minZ=-nexus::kTrackLengthMeters; trackBounds.maxZ=0.0f;
+                    trackBounds.restitution=0.08f;
+                    trackBounds.tangentialDamping=0.62f;
+                    trackBounds.cityBuildingCollision=true;
+                } else {
+                    trackBounds.followTrackCenterline=true;
+                    trackBounds.roadHalfWidthMeters=
+                        nexus::GetTrackDefinition(selectedMap).roadHalfWidthMeters;
+                }
                 nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt,trackBounds);
                 bool lapCompleted=false;
-                if (vehicleState.z <= -nexus::kTrackLengthMeters) {
+                if (!cityFreeRoam && vehicleState.z <= -nexus::kTrackLengthMeters) {
                     const nexus::TrackSample start=nexus::SampleTrack(selectedMap,0.0f);
                     vehicleState.z=0.0f;
                     vehicleState.x=start.centerX;

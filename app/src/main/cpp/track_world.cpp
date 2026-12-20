@@ -80,3 +80,28 @@ float TrackLateralOffset(int trackId, float worldX, float worldZ) {
 }
 
 } // namespace nexus
+
+bool ResolveCityBuildingCollision(float& worldX, float& worldZ) {
+    if (!std::isfinite(worldX) || !std::isfinite(worldZ)) return false;
+    const float progress = TrackProgressFromZ(worldZ);
+    const int nearest = static_cast<int>(std::lround((progress - 18.0f) / 42.0f));
+    for (int index = std::max(0, nearest - 1); index <= nearest + 1; ++index) {
+        const float buildingProgress = 18.0f + static_cast<float>(index) * 42.0f;
+        if (buildingProgress > kTrackLengthMeters ||
+            std::fabs(progress - buildingProgress) > 8.2f) continue;
+        const float buildingOffset = 26.2f + static_cast<float>((index * 7) % 5) * 4.0f;
+        const float currentLateral = TrackLateralOffset(0, worldX, worldZ);
+        for (float side : {-1.0f, 1.0f}) {
+            const float centerLateral = side * buildingOffset;
+            if (std::fabs(currentLateral - centerLateral) > 5.6f) continue;
+            const TrackSample sample = SampleTrack(0, progress);
+            const float normalScale = 1.0f / std::sqrt(
+                1.0f + sample.centerSlopePerProgress * sample.centerSlopePerProgress);
+            worldX = sample.centerX + (centerLateral + side * 5.9f) / normalScale;
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace nexus

@@ -25,5 +25,6 @@ const TrackDefinition& GetTrackDefinition(int trackId);
 TrackSample SampleTrack(int trackId, float progressMeters);
 float TrackProgressFromZ(float worldZ);
 float TrackLateralOffset(int trackId, float worldX, float worldZ);
+bool ResolveCityBuildingCollision(float& worldX, float& worldZ);
 
 } // namespace nexus

@@ -21,6 +21,7 @@ struct TrackBounds {
     bool followTrackCenterline = false;
     int trackId = 0;
     float roadHalfWidthMeters = 11.2f;
+    bool cityBuildingCollision = false;
 };
 
 struct VehicleTuning {

@@ -13,7 +13,8 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 - Three selectable vehicle configurations: optional Centenario LP-770 and V12 Goblin GLB models in slots 0/1, each with a procedural fallback, plus a procedural Muscle Classic. The V12 importer recognizes four named wheel nodes for wheel roll and front steering; all three slots retain matching handling/performance profiles.
 - On-screen steering, accelerator, brake, and handbrake controls with multi-touch input.
 - Three camera modes: close chase, wide chase and cockpit, with smoothed chase-camera movement.
-- Initial on-foot exploration in free drive: exit the parked car, move with a touch joystick, rotate a third-person camera and re-enter when within 4 m. The character is a procedural placeholder.
+- On-foot exploration in free drive with touch joystick, third-person look, building-footprint collision and re-entry within 4 m. The character is still a procedural placeholder.
+- City free drive leaves the circuit lane inside a bounded 192 m-wide district with connected side avenues, cross streets, crosswalks, sidewalks and basic car/building collision. It is a streamed urban district, not an unrestricted infinite city.
 - Live km/h speedometer, gear indicator, mini-map illustration, drift angle/status indicator, race countdown, lap progress and elapsed timer.
 - Two play flows: a three-lap race with a three-second countdown, finish/results screen, elapsed time, best lap and per-track saved records; and unrestricted free drive.
 - 3D garage showroom with an orbiting camera, rendered selected car, translucent controls and performance readouts for maximum speed, acceleration and grip matched to native car tuning.
@@ -24,9 +25,9 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 
 ## Important scope notes
 
-This remains an early exploration prototype, not a final high-fidelity open-world release. The first on-foot mode is available only in free drive on the existing bounded circuit and uses a procedural blockout character. Seamless city traversal, full character animation, combat, NPCs, traffic AI, PBR materials, dynamic weather, production audio and multiplayer are not implemented.
+This remains an early exploration prototype, not a final high-fidelity open-world release. City free drive now leaves the main circuit lane inside a bounded streamed urban district, but the character is still a procedural blockout. Full character animation, combat, NPCs, traffic AI, production PBR materials, dynamic weather, production audio and multiplayer are not implemented.
 
-The three circuits are independent closed routes. The renderer streams a local rolling window around the current car, but the regions are not seamlessly connected as one open world. Physical branch/junction roads, general collision against buildings/traffic, and real-device visual/performance review remain open tasks. Suspension and tire constants are initial game tunings, not validated real-car data.
+The coast and mountain routes remain separate circuits. The city now has connected side avenues and cross streets for free-drive exploration, with simple collision against generated building footprints. The three regions are still not seamlessly joined, and city pedestrians, traffic AI and complete building/interior collision remain open. Suspension and tire constants are initial game tunings, not validated real-car data.
 
 ## Build requirements
 
