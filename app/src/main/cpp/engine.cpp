@@ -108,6 +108,7 @@ std::chrono::steady_clock::time_point previousFrame;
 
 void destroyImportedCarGpu();
 void destroySceneFramebuffer();
+void cylinderX(std::vector<Vertex>& out,Vec3 center,float radius,float width,float r,float g,float blue);
 void recreateSceneFramebuffer();
 void setMvp(const Mat4& mvp);
 void setMvpWithModel(const Mat4& mvp,const Mat4& model);
@@ -514,13 +515,13 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
                 for(int bay=0;bay<3;++bay) {
                     const float z=-4.35f+static_cast<float>(bay)*4.35f;
                     const float tint=0.10f+static_cast<float>((index+floor+bay)%3)*0.025f;
-                    box(out,trackPoint(0,p,lateral-side*5.14f,y+windowH*0.5f),
+                    box(out,trackPoint(0,p-z,lateral-side*5.14f,y+windowH*0.5f),
                         {0.08f,windowH,2.15f},tint,0.32f+tint,0.45f+tint);
-                    box(out,trackPoint(0,p+z*0.0f,lateral-side*5.22f,y+windowH*0.5f),
+                    box(out,trackPoint(0,p-z,lateral-side*5.22f,y+windowH*0.5f),
                         {0.045f,windowH+0.16f,0.075f},0.31f,0.33f,0.36f);
-                    box(out,trackPoint(0,p,lateral-side*5.22f,y+windowH*0.5f),
+                    box(out,trackPoint(0,p-z,lateral-side*5.22f,y+windowH*0.5f),
                         {0.045f,0.075f,2.30f},0.31f,0.33f,0.36f);
-                    box(out,trackPoint(0,p,lateral-side*5.36f,y-0.18f),
+                    box(out,trackPoint(0,p-z,lateral-side*5.36f,y-0.18f),
                         {0.62f,0.10f,2.36f},0.20f,0.22f,0.25f);
                 }
             }
