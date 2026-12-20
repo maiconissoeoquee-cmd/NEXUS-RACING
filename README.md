@@ -96,3 +96,6 @@ The Centenario and V12 GLB importer slots are implemented, but the two binary mo
 
 ## Arsenal showcase
 The garage can switch from vehicles to a static visual collection of Bren Mk II, Gewehr 43 and MP40 GLB models. Place the three files from `nexus-racing-arsenal-0.3.zip` under `app/src/main/assets/models/arsenal/` before building. This does not add weapon firing or combat mechanics.
+
+
+City traffic now uses six CC0 GLB vehicle types from the pinned Brazilian city kit (hatchback, electric car, taxi, ambulance, bus and truck), with procedural fallback if a model cannot be loaded.

@@ -83,3 +83,9 @@ The packaged copies preserve mesh geometry, node hierarchy and base-color appear
 - License: CC0 1.0 Universal (verified in the repository LICENSE and CITATION.cff).
 - Runtime models: apartment block, high-rise, corner shop, traffic light, street light, park bench, sidewalk bin and bus stop shelter.
 - Build integration: tools/fetch_city_assets.sh downloads these eight GLBs from the pinned revision into app/src/main/assets/models/city. The renderer converts their GLB material colors and triangle geometry into streamed city-chunk meshes and retains procedural fallbacks.
+
+## CC0 traffic vehicles — Brazilian city kit
+- Source: https://github.com/kayquer/kit-cidade-lowpoly
+- Pinned source revision: 4545073dfe82620e6ebaf4173121d79f39f48e3f
+- License: CC0 1.0 Universal.
+- Runtime GLBs: hatchback, electric car, taxi, ambulance, bus and truck.

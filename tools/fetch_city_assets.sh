@@ -26,4 +26,22 @@ download bench.glb mobiliario/banco_praca.glb
 download trash_bin.glb mobiliario/lixeira.glb
 download bus_stop.glb mobiliario/ponto_onibus.glb
 
-printf 'Downloaded %s CC0 city GLB files into %s\n' "$(find "$OUT" -maxdepth 1 -name '*.glb' | wc -l)" "$OUT"
+TRAFFIC_OUT="$ROOT/app/src/main/assets/models/traffic"
+mkdir -p "$TRAFFIC_OUT"
+download_traffic() {
+    local output="$1"
+    local source="$2"
+    curl --fail --silent --show-error --location --retry 3 \
+        "$BASE/veiculos/$source" --output "$TRAFFIC_OUT/$output"
+    test -s "$TRAFFIC_OUT/$output"
+}
+download_traffic car.glb carro.glb
+download_traffic electric_car.glb carro_eletrico.glb
+download_traffic taxi.glb taxi.glb
+download_traffic ambulance.glb ambulancia.glb
+download_traffic bus.glb onibus.glb
+download_traffic truck.glb caminhao.glb
+
+printf 'Downloaded %s CC0 city GLBs and %s CC0 traffic vehicle GLBs\n' \
+    "$(find "$OUT" -maxdepth 1 -name '*.glb' | wc -l)" \
+    "$(find "$TRAFFIC_OUT" -maxdepth 1 -name '*.glb' | wc -l)"
