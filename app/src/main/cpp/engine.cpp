@@ -19,8 +19,9 @@ struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
 
 GLuint program = 0;
-GLuint vao = 0;
-GLuint vbo = 0;
+GLuint worldVao = 0, worldVbo = 0;
+GLuint carVao = 0, carVbo = 0;
+GLuint smokeVao = 0, smokeVbo = 0;
 GLint mvpLocation = -1;
 int surfaceWidth = 1;
 int surfaceHeight = 1;
@@ -298,10 +299,66 @@ in vec3 vColor;
 out vec4 outColor;
 void main(){ outColor=vec4(vColor,1.0); }
 )GLSL";
-void uploadVertices(const std::vector<Vertex>& vertices, GLenum usage) {
-    glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),
-                 vertices.empty()?nullptr:vertices.data(),usage);
+void uploadVertices(GLuint buffer, const std::vector<Vertex>& vertices, GLenum usage) {
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+                 vertices.empty() ? nullptr : vertices.data(), usage);
 }
+
+bool createMesh(GLuint& meshVao, GLuint& meshVbo,
+                const std::vector<Vertex>& vertices, GLenum usage) {
+    glGenVertexArrays(1, &meshVao);
+    glGenBuffers(1, &meshVbo);
+    if (meshVao == 0 || meshVbo == 0) {
+        LOGE("Unable to allocate mesh objects (vao=%u, vbo=%u)", meshVao, meshVbo);
+        return false;
+    }
+
+    glBindVertexArray(meshVao);
+    uploadVertices(meshVbo, vertices, usage);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(3 * sizeof(float)));
+    glBindVertexArray(0);
+
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        LOGE("Mesh creation failed with OpenGL error 0x%x", error);
+        return false;
+    }
+    return true;
+}
+
+bool updateMesh(GLuint meshVao, GLuint meshVbo,
+                const std::vector<Vertex>& vertices, GLenum usage) {
+    if (meshVao == 0 || meshVbo == 0) return false;
+    uploadVertices(meshVbo, vertices, usage);
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        LOGE("Mesh update failed with OpenGL error 0x%x", error);
+        return false;
+    }
+    return true;
+}
+
+void destroyGpuResources() {
+    if (worldVao) glDeleteVertexArrays(1, &worldVao);
+    if (carVao) glDeleteVertexArrays(1, &carVao);
+    if (smokeVao) glDeleteVertexArrays(1, &smokeVao);
+    if (worldVbo) glDeleteBuffers(1, &worldVbo);
+    if (carVbo) glDeleteBuffers(1, &carVbo);
+    if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
+    if (program) glDeleteProgram(program);
+    worldVao = carVao = smokeVao = 0;
+    worldVbo = carVbo = smokeVbo = 0;
+    program = 0;
+    mvpLocation = -1;
+}
+
 void setMvp(const Mat4& mvp) { glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v); }
 Mat4 viewProjection(const nexus::VehicleState& state) {
     const Vec3 position{state.x,0.0f,state.z};
@@ -321,7 +378,9 @@ Mat4 viewProjection(const nexus::VehicleState& state) {
 }
 void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
     if (!state.drifting) return;
-    std::vector<Vertex> smoke;
+    static std::vector<Vertex> smoke;
+    smoke.clear();
+    if (smoke.capacity() < 30) smoke.reserve(30);
     const Vec3 forward=forwardVector(state.yaw);
     const Vec3 right=rightVector(state.yaw);
     const Vec3 rear=add(Vec3{state.x,0.02f,state.z},scale(forward,2.05f));
@@ -335,25 +394,25 @@ void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
              {center.x+size,center.y,center.z+size},
              {center.x-size,center.y,center.z+size},0.52f,0.55f,0.57f);
     }
-    glBindBuffer(GL_ARRAY_BUFFER,vbo);
-    uploadVertices(smoke,GL_DYNAMIC_DRAW);
+    glBindVertexArray(smokeVao);
+    uploadVertices(smokeVbo, smoke, GL_DYNAMIC_DRAW);
     setMvp(vp);
-    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(smoke.size()));
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(smoke.size()));
+    glBindVertexArray(0);
 }
 void drawScene(const nexus::VehicleState& state) {
     const Mat4 vp=viewProjection(state);
-    glBindBuffer(GL_ARRAY_BUFFER,vbo);
-    uploadVertices(worldVertices,GL_STATIC_DRAW);
+    glBindVertexArray(worldVao);
     setMvp(vp);
-    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(worldVertices.size()));
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(worldVertices.size()));
 
     if (!cockpitCamera) {
         const Mat4 carMvp=multiply(vp,carModelMatrix(state));
-        glBindBuffer(GL_ARRAY_BUFFER,vbo);
-        uploadVertices(carVertices,GL_STATIC_DRAW);
+        glBindVertexArray(carVao);
         setMvp(carMvp);
-        glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(carVertices.size()));
     }
+    glBindVertexArray(0);
     drawDriftSmoke(vp,state);
 }
 void applyMapSky() {
@@ -365,6 +424,8 @@ void applyMapSky() {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
+    // onSurfaceCreated can run again after EGL context loss; rebuild all GL objects.
+    destroyGpuResources();
     const GLuint vertex=compileShader(GL_VERTEX_SHADER,vertexShaderSource);
     const GLuint fragment=compileShader(GL_FRAGMENT_SHADER,fragmentShaderSource);
     if (!vertex || !fragment) {
@@ -373,6 +434,12 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         return;
     }
     program=glCreateProgram();
+    if (program == 0) {
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+        LOGE("Unable to create OpenGL program");
+        return;
+    }
     glAttachShader(program,vertex);
     glAttachShader(program,fragment);
     glLinkProgram(program);
@@ -389,14 +456,11 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         return;
     }
     mvpLocation=glGetUniformLocation(program,"uMvp");
-    glGenVertexArrays(1,&vao);
-    glBindVertexArray(vao);
-    glGenBuffers(1,&vbo);
-    glBindBuffer(GL_ARRAY_BUFFER,vbo);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(3*sizeof(float)));
+    if (mvpLocation < 0) {
+        LOGE("Required uMvp shader uniform was not found");
+        destroyGpuResources();
+        return;
+    }
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     {
@@ -406,6 +470,13 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     }
     buildWorld();
     buildCar();
+    if (!createMesh(worldVao, worldVbo, worldVertices, GL_STATIC_DRAW) ||
+        !createMesh(carVao, carVbo, carVertices, GL_STATIC_DRAW) ||
+        !createMesh(smokeVao, smokeVbo, {}, GL_DYNAMIC_DRAW)) {
+        LOGE("Unable to initialize scene mesh buffers");
+        destroyGpuResources();
+        return;
+    }
     applyMapSky();
     previousFrame=std::chrono::steady_clock::now();
     LOGI("NEXUS Racing 3D scene initialized");
@@ -441,7 +512,6 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     applyMapSky();
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glUseProgram(program);
-    glBindVertexArray(vao);
     drawScene(stateSnapshot);
 }
 extern "C" JNIEXPORT void JNICALL
@@ -462,6 +532,9 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSelectMap(JNIEnv*,jclass,jint mapId) {
     selectedMap=std::clamp(static_cast<int>(mapId),0,2);
     buildWorld();
+    if (!updateMesh(worldVao, worldVbo, worldVertices, GL_STATIC_DRAW)) {
+        LOGE("Unable to upload selected region mesh");
+    }
     applyMapSky();
     std::lock_guard<std::mutex> lock(stateMutex);
     vehicleState.x=0.0f; vehicleState.z=0.0f; vehicleState.yaw=0.0f;
@@ -473,6 +546,9 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint vehicleId) {
     selectedVehicle=std::clamp(static_cast<int>(vehicleId),0,2);
     buildCar();
+    if (!updateMesh(carVao, carVbo, carVertices, GL_STATIC_DRAW)) {
+        LOGE("Unable to upload selected vehicle mesh");
+    }
     std::lock_guard<std::mutex> lock(stateMutex);
     vehicleState.speed=0.0f; vehicleState.lateralSpeed=0.0f;
     vehicleState.yawRate=0.0f; vehicleState.drifting=false;

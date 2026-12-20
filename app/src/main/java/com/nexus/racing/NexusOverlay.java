@@ -53,10 +53,11 @@ final class NexusOverlay extends View {
     private float gear = 1.0f;
     private boolean drifting = false;
     private boolean telemetryEnabled = true;
+    private boolean telemetryRunning = false;
 
     private final Runnable telemetryTick = new Runnable() {
         @Override public void run() {
-            if (!telemetryEnabled) return;
+            if (!telemetryEnabled || !telemetryRunning) return;
             float[] values = null;
             try {
                 values = NativeRenderer.nativeGetTelemetry();
@@ -77,13 +78,24 @@ final class NexusOverlay extends View {
     NexusOverlay(Context context, Listener listener) {
         super(context);
         this.listener = listener;
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        // Keep the overlay on Android's normal hardware-accelerated Canvas path.
+        startTelemetry();
+    }
+
+    private void startTelemetry() {
+        if (!telemetryEnabled || telemetryRunning) return;
+        telemetryRunning = true;
         handler.post(telemetryTick);
+    }
+
+    private void stopTelemetry() {
+        telemetryRunning = false;
+        handler.removeCallbacks(telemetryTick);
     }
 
     void dispose() {
         telemetryEnabled = false;
-        handler.removeCallbacks(telemetryTick);
+        stopTelemetry();
         releaseControls();
     }
 
@@ -94,9 +106,15 @@ final class NexusOverlay extends View {
     }
 
     void pauseForLifecycle() {
+        stopTelemetry();
         if (screen == DRIVE) screen = PAUSE;
         releaseControls();
         if (listener != null) listener.onPauseChanged(true);
+        invalidate();
+    }
+
+    void resumeAfterLifecycle() {
+        startTelemetry();
         invalidate();
     }
 

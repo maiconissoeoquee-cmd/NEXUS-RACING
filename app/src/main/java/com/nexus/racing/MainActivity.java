@@ -70,6 +70,7 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         super.onResume();
         applyImmersiveMode();
         if (surface!=null) surface.onResume();
+        if (overlay!=null) overlay.resumeAfterLifecycle();
     }
 
     @Override protected void onDestroy() {

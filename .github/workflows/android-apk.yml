@@ -68,10 +68,9 @@ jobs:
             adb shell am start -W -n com.nexus.racing/.MainActivity
             sleep 8
             test -n "$(adb shell pidof com.nexus.racing)"
-            if adb logcat -d | grep -E 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed'; then
-              echo 'Runtime startup check failed.'
-              exit 1
-            fi
+            adb logcat -d > /tmp/nexus-racing-logcat.txt
+            grep -q 'NEXUS Racing 3D scene initialized' /tmp/nexus-racing-logcat.txt
+            ! grep -Eq 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed' /tmp/nexus-racing-logcat.txt
       - name: Upload verified debug APK
         uses: actions/upload-artifact@v4
         with:

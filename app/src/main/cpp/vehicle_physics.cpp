@@ -22,14 +22,16 @@ float MaxSpeedForVehicle(int vehicleId) {
 void StepVehicle(VehicleState& state, const DriveInput& rawInput, int vehicleId, float dt) {
     if (!std::isfinite(dt) || dt <= 0.0f) return;
     dt = std::clamp(dt, 0.0f, 0.05f);
+    const float maxSpeed = MaxSpeedForVehicle(vehicleId);
 
     // Recover deterministically if corrupted input/state reaches the simulation.
     state.x = FiniteOrZero(state.x);
     state.z = FiniteOrZero(state.z);
     state.yaw = std::remainder(FiniteOrZero(state.yaw), 2.0f * kPi);
-    state.speed = std::clamp(FiniteOrZero(state.speed), 0.0f, MaxSpeedForVehicle(vehicleId));
-    state.lateralSpeed = FiniteOrZero(state.lateralSpeed);
-    state.yawRate = FiniteOrZero(state.yawRate);
+    state.speed = std::clamp(FiniteOrZero(state.speed), 0.0f, maxSpeed);
+    state.lateralSpeed = std::clamp(FiniteOrZero(state.lateralSpeed),
+                                    -maxSpeed * 0.75f, maxSpeed * 0.75f);
+    state.yawRate = std::clamp(FiniteOrZero(state.yawRate), -8.0f, 8.0f);
     state.driftAngle = FiniteOrZero(state.driftAngle);
 
     DriveInput input;
@@ -38,7 +40,6 @@ void StepVehicle(VehicleState& state, const DriveInput& rawInput, int vehicleId,
     input.brake = ClampInput(rawInput.brake);
     input.handbrake = ClampInput(rawInput.handbrake);
 
-    const float maxSpeed = MaxSpeedForVehicle(vehicleId);
     const float acceleration = (vehicleId == 2 ? 21.0f : 18.5f) * input.throttle;
     const float serviceBrake = 31.0f * input.brake;
     const float handbrakeDrag = (state.speed > 5.0f ? 5.5f : 1.0f) * input.handbrake;

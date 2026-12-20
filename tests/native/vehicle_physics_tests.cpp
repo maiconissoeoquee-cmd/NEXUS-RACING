@@ -36,6 +36,19 @@ int main() {
     input.steering = 0.0f;
     for (int i = 0; i < 160; ++i) StepVehicle(state, input, 0, 0.02f);
     assert(std::fabs(state.lateralSpeed) < 2.0f);
+    assert(!state.drifting);
+
+    // Every vehicle profile must respect its own configured top speed.
+    for (int vehicleId = 0; vehicleId < 3; ++vehicleId) {
+        VehicleState profileState;
+        DriveInput fullThrottle;
+        fullThrottle.throttle = 1.0f;
+        for (int i = 0; i < 1600; ++i) StepVehicle(profileState, fullThrottle, vehicleId, 0.02f);
+        assert(std::isfinite(profileState.speed));
+        assert(profileState.speed <= MaxSpeedForVehicle(vehicleId));
+        assert(profileState.speed > 0.0f);
+        assert(profileState.gear >= 1 && profileState.gear <= 6);
+    }
 
     // Non-finite controls must never poison the simulation state.
     state = VehicleState{};
@@ -58,9 +71,14 @@ int main() {
     state.x = std::numeric_limits<float>::quiet_NaN();
     state.yaw = std::numeric_limits<float>::infinity();
     state.speed = std::numeric_limits<float>::infinity();
+    state.lateralSpeed = std::numeric_limits<float>::max();
+    state.yawRate = std::numeric_limits<float>::max();
     StepVehicle(state, DriveInput{}, 1, 0.016f);
     assert(std::isfinite(state.x) && std::isfinite(state.yaw));
     assert(std::isfinite(state.speed) && state.speed <= MaxSpeedForVehicle(1));
+    assert(std::isfinite(state.lateralSpeed));
+    assert(std::fabs(state.lateralSpeed) <= MaxSpeedForVehicle(1) * 0.75f);
+    assert(std::isfinite(state.yawRate) && std::fabs(state.yawRate) <= 8.0f);
 
     std::cout << "NEXUS vehicle physics tests passed\n";
     return 0;

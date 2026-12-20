@@ -13,6 +13,8 @@
 - All OpenGL calls and map/vehicle scene rebuilds run on the `GLSurfaceView` renderer thread.
 - Java UI input/configuration changes are posted with `queueEvent`.
 - The simulation and telemetry snapshot share a mutex; the Android UI reads a compact telemetry array without issuing GL calls.
+- Telemetry polling is stopped while the Activity is backgrounded and resumed with the Activity lifecycle.
+- Static world and vehicle meshes use separate VAO/VBO pairs and are uploaded only when their selected region or vehicle changes. Drift smoke uses its own dynamic buffer.
 - UI drawing remains on the Android main thread and never mutates renderer data directly.
 
 ## World strategy
@@ -26,4 +28,4 @@ The current three selectable regions are separate bounded test scenes. The produ
 - **High:** higher-quality shadows, more traffic and longer LOD distance.
 - **Ultra:** only when GPU and thermal headroom permit.
 
-Thermal throttling, sustained frame-time measurement, and device capability checks are release requirements. The current procedural renderer is a foundation, not a PBR/high-end visual pipeline.
+Thermal throttling, sustained frame-time measurement, and device capability checks are release requirements. The current procedural renderer is a foundation, not a PBR/high-end visual pipeline. Low, Medium, High and Extreme graphics presets remain a beta requirement; they are not exposed as working settings in this foundation milestone.
