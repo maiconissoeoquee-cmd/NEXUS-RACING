@@ -1,13 +1,22 @@
 cmake_minimum_required(VERSION 3.16)
-project(nexus_physics_tests LANGUAGES CXX)
+project(nexus_native_tests LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+enable_testing()
+
 add_executable(vehicle_physics_tests
     vehicle_physics_tests.cpp
-    ../../app/src/main/cpp/vehicle_physics.cpp)
+    ../../app/src/main/cpp/vehicle_physics.cpp
+    ../../app/src/main/cpp/track_world.cpp)
 target_include_directories(vehicle_physics_tests PRIVATE ../../app/src/main/cpp)
-enable_testing()
+target_compile_options(vehicle_physics_tests PRIVATE -UNDEBUG)
 add_test(NAME vehicle_physics_tests COMMAND vehicle_physics_tests)
 
-# Keep regression assertions enabled even when CI configures Release (NDEBUG).
-target_compile_options(vehicle_physics_tests PRIVATE -UNDEBUG)
+add_executable(track_world_tests
+    track_world_tests.cpp
+    ../../app/src/main/cpp/track_world.cpp
+    ../../app/src/main/cpp/vehicle_physics.cpp)
+target_include_directories(track_world_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(track_world_tests PRIVATE -UNDEBUG)
+add_test(NAME track_world_tests COMMAND track_world_tests)

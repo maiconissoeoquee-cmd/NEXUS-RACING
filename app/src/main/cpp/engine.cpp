@@ -2,12 +2,16 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <mutex>
 #include <vector>
 
 #include "vehicle_physics.h"
+#include "track_world.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
@@ -19,7 +23,9 @@ struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
 
 GLuint program = 0;
-GLuint worldVao = 0, worldVbo = 0;
+constexpr int kWorldChunkSlots = 10;
+struct WorldChunk { GLuint vao = 0; GLuint vbo = 0; GLsizei vertexCount = 0; int segmentIndex = std::numeric_limits<int>::min(); };
+std::array<WorldChunk, kWorldChunkSlots> worldChunks{};
 GLuint carVao = 0, carVbo = 0;
 GLuint smokeVao = 0, smokeVbo = 0;
 GLint mvpLocation = -1;
@@ -27,12 +33,12 @@ int surfaceWidth = 1;
 int surfaceHeight = 1;
 int selectedMap = 0;
 int selectedVehicle = 0;
+int completedLaps = 0;
 bool cockpitCamera = false;
 bool paused = true;
 std::mutex stateMutex;
 nexus::VehicleState vehicleState;
 nexus::DriveInput driveInput;
-std::vector<Vertex> worldVertices;
 std::vector<Vertex> carVertices;
 std::chrono::steady_clock::time_point previousFrame;
 
@@ -173,78 +179,208 @@ void palmTree(std::vector<Vertex>& out, float x, float z, float size) {
     }
 }
 
-void buildCity(std::vector<Vertex>& out) {
-    for (int i=0;i<44;++i) {
-        const float z=-38.0f-static_cast<float>(i)*31.0f;
-        const float h=12.0f+static_cast<float>((i*7)%6)*5.0f;
-        const float w=8.0f+static_cast<float>(i%4)*2.5f;
-        const float offset=24.0f+static_cast<float>(i%5)*5.0f;
-        const float shade=0.18f+static_cast<float>(i%4)*0.035f;
-        box(out,{-offset,h*0.5f,z},{w,h,15.0f},shade,shade+0.025f,shade+0.055f);
-        box(out,{offset,h*0.5f,z-10.0f},{w,h+3.0f,15.0f},shade+0.035f,shade+0.02f,shade);
-        for (int floor=1;floor<4;++floor) {
-            const float windowY=1.2f+static_cast<float>(floor)*3.0f;
-            box(out,{-offset+w*0.5f+0.015f,windowY,z},{0.03f,1.05f,1.6f},0.22f,0.43f,0.58f);
-            box(out,{offset-w*0.5f-0.015f,windowY,z-10.0f},{0.03f,1.05f,1.6f},0.25f,0.48f,0.62f);
+Vec3 trackRight(int trackId, float progress) {
+    float routeProgress=std::fmod(std::max(0.0f,progress),nexus::kTrackLengthMeters);
+    const nexus::TrackSample sample=nexus::SampleTrack(trackId,routeProgress);
+    const float norm=std::sqrt(1.0f+sample.centerSlopePerProgress*sample.centerSlopePerProgress);
+    return {1.0f/norm,0.0f,-sample.centerSlopePerProgress/norm};
+}
+Vec3 trackPoint(int trackId, float progress, float lateral, float y) {
+    float routeProgress=std::fmod(std::max(0.0f,progress),nexus::kTrackLengthMeters);
+    const nexus::TrackSample sample=nexus::SampleTrack(trackId,routeProgress);
+    const Vec3 right=trackRight(trackId,routeProgress);
+    return {sample.centerX+right.x*lateral,y,-progress+right.z*lateral};
+}
+float terrainHeight(int trackId, float progress, float lateral) {
+    const float distance=std::fabs(lateral);
+    if (trackId==1) {
+        if (lateral < -34.0f) return -0.34f;
+        if (lateral < -14.0f) return -0.11f;
+        return -0.19f+0.07f*std::sin(progress*0.025f+lateral*0.06f);
+    }
+    if (trackId==2) {
+        if (distance < 14.0f) return -0.19f;
+        const float rise=std::min(24.0f,(distance-14.0f)*0.20f);
+        const float rough=1.6f*std::sin(progress*0.018f+lateral*0.075f)
+                         +0.9f*std::sin(progress*0.041f-lateral*0.033f);
+        return -0.20f+rise+rough;
+    }
+    return -0.18f+0.025f*std::sin(progress*0.021f+lateral*0.12f);
+}
+void buildTerrainChunk(std::vector<Vertex>& out, int trackId,
+                       float startProgress, float endProgress) {
+    constexpr float progressStep=20.0f;
+    constexpr float lateralStep=20.0f;
+    for (float p=startProgress;p<endProgress;p+=progressStep) {
+        const float nextP=std::min(endProgress,p+progressStep);
+        for (float lateral=-100.0f;lateral<100.0f;lateral+=lateralStep) {
+            const float nextLateral=lateral+lateralStep;
+            const Vec3 a=trackPoint(trackId,p,lateral,terrainHeight(trackId,p,lateral));
+            const Vec3 b=trackPoint(trackId,p,nextLateral,terrainHeight(trackId,p,nextLateral));
+            const Vec3 c=trackPoint(trackId,nextP,nextLateral,terrainHeight(trackId,nextP,nextLateral));
+            const Vec3 d=trackPoint(trackId,nextP,lateral,terrainHeight(trackId,nextP,lateral));
+            const float mid=(lateral+nextLateral)*0.5f;
+            if (trackId==1 && mid < -34.0f) {
+                quad(out,a,b,c,d,0.035f,0.27f,0.43f);
+            } else if (trackId==1 && mid < -14.0f) {
+                quad(out,a,b,c,d,0.76f,0.64f,0.40f);
+            } else if (trackId==2) {
+                const float shade=0.17f+0.025f*std::sin(p*0.015f+mid*0.08f);
+                quad(out,a,b,c,d,shade,shade+0.09f,shade+0.035f);
+            } else if (trackId==0) {
+                quad(out,a,b,c,d,0.105f,0.12f,0.145f);
+            } else {
+                quad(out,a,b,c,d,0.20f,0.38f,0.22f);
+            }
         }
     }
 }
-void buildCoast(std::vector<Vertex>& out) {
-    quad(out,{-260.0f,-0.14f,-1450.0f},{-13.0f,-0.14f,-1450.0f},
-         {-13.0f,-0.14f,160.0f},{-260.0f,-0.14f,160.0f},0.04f,0.30f,0.48f);
-    quad(out,{-13.0f,-0.13f,-1450.0f},{-9.0f,-0.13f,-1450.0f},
-         {-9.0f,-0.13f,160.0f},{-13.0f,-0.13f,160.0f},0.78f,0.67f,0.43f);
-    for (int i=0;i<28;++i) {
-        const float z=-30.0f-static_cast<float>(i)*49.0f;
-        palmTree(out,-18.0f-static_cast<float>(i%3)*4.0f,z,1.4f);
-        box(out,{25.0f,5.0f,z},{7.0f,10.0f,12.0f},0.36f,0.38f,0.39f);
-    }
-    // Low headland silhouettes across the sea.
-    for (int i=0;i<8;++i) {
-        pyramid(out,{-145.0f,0.0f,-120.0f-static_cast<float>(i)*170.0f},
-                95.0f,38.0f,150.0f,0.16f,0.27f,0.22f);
-    }
-}
-void buildMountains(std::vector<Vertex>& out) {
-    for (int i=0;i<16;++i) {
-        const float z=-45.0f-static_cast<float>(i)*88.0f;
-        pyramid(out,{-46.0f,0.0f,z},80.0f,46.0f+static_cast<float>(i%4)*13.0f,
-                105.0f,0.19f,0.30f,0.22f);
-        pyramid(out,{47.0f,0.0f,z-35.0f},92.0f,58.0f+static_cast<float>(i%3)*16.0f,
-                115.0f,0.23f,0.34f,0.25f);
-    }
-    for (int i=0;i<30;++i) {
-        const float z=-30.0f-static_cast<float>(i)*44.0f;
-        box(out,{-17.0f,1.2f,z},{3.0f,2.4f,3.0f},0.22f,0.29f,0.19f);
-        box(out,{17.0f,1.1f,z-14.0f},{2.5f,2.2f,2.8f},0.24f,0.31f,0.20f);
-    }
-}
-void buildWorld() {
-    worldVertices.clear();
-    const float groundR=selectedMap==1?0.72f:(selectedMap==2?0.18f:0.10f);
-    const float groundG=selectedMap==1?0.62f:(selectedMap==2?0.31f:0.15f);
-    const float groundB=selectedMap==1?0.40f:(selectedMap==2?0.17f:0.19f);
-    quad(worldVertices,{-300.0f,-0.20f,-1450.0f},{300.0f,-0.20f,-1450.0f},
-         {300.0f,-0.20f,180.0f},{-300.0f,-0.20f,180.0f},groundR,groundG,groundB);
-    quad(worldVertices,{-13.0f,-0.02f,-1450.0f},{13.0f,-0.02f,-1450.0f},
-         {13.0f,-0.02f,180.0f},{-13.0f,-0.02f,180.0f},0.14f,0.15f,0.17f);
-    quad(worldVertices,{-15.0f,-0.01f,-1450.0f},{-13.0f,-0.01f,-1450.0f},
-         {-13.0f,-0.01f,180.0f},{-15.0f,-0.01f,180.0f},0.57f,0.57f,0.53f);
-    quad(worldVertices,{13.0f,-0.01f,-1450.0f},{15.0f,-0.01f,-1450.0f},
-         {15.0f,-0.01f,180.0f},{13.0f,-0.01f,180.0f},0.57f,0.57f,0.53f);
-    for (int z=-1430;z<180;z+=24) {
-        quad(worldVertices,{-0.14f,0.006f,static_cast<float>(z)},
-             {0.14f,0.006f,static_cast<float>(z)},
-             {0.14f,0.006f,static_cast<float>(z+10)},
-             {-0.14f,0.006f,static_cast<float>(z+10)},0.94f,0.86f,0.62f);
-    }
-    if (selectedMap==0) buildCity(worldVertices);
-    else if (selectedMap==1) buildCoast(worldVertices);
-    else buildMountains(worldVertices);
+void buildRoadChunk(std::vector<Vertex>& out, int trackId,
+                    float startProgress, float endProgress) {
+    const float halfWidth=nexus::GetTrackDefinition(trackId).roadHalfWidthMeters;
+    for (float p=startProgress;p<endProgress;p+=10.0f) {
+        const float nextP=std::min(endProgress,p+10.0f);
+        const float stripeIndex=std::floor(p/10.0f);
+        const Vec3 left0=trackPoint(trackId,p,-halfWidth,0.012f);
+        const Vec3 right0=trackPoint(trackId,p,halfWidth,0.012f);
+        const Vec3 left1=trackPoint(trackId,nextP,-halfWidth,0.012f);
+        const Vec3 right1=trackPoint(trackId,nextP,halfWidth,0.012f);
+        quad(out,left0,right0,right1,left1,0.115f,0.125f,0.145f);
 
-    for (int z=-1400;z<160;z+=32) {
-        box(worldVertices,{-14.9f,0.40f,static_cast<float>(z)},{0.25f,0.8f,23.0f},0.62f,0.64f,0.62f);
-        box(worldVertices,{14.9f,0.40f,static_cast<float>(z)},{0.25f,0.8f,23.0f},0.62f,0.64f,0.62f);
+        const Vec3 leftShoulder0=trackPoint(trackId,p,-halfWidth-2.4f,0.0f);
+        const Vec3 leftShoulder1=trackPoint(trackId,nextP,-halfWidth-2.4f,0.0f);
+        const Vec3 rightShoulder0=trackPoint(trackId,p,halfWidth+2.4f,0.0f);
+        const Vec3 rightShoulder1=trackPoint(trackId,nextP,halfWidth+2.4f,0.0f);
+        const bool redStripe=static_cast<int>(stripeIndex)%2==0;
+        const float curbR=redStripe?0.76f:0.88f;
+        const float curbG=redStripe?0.07f:0.88f;
+        const float curbB=redStripe?0.09f:0.88f;
+        quad(out,leftShoulder0,left0,left1,leftShoulder1,curbR,curbG,curbB);
+        quad(out,right0,rightShoulder0,rightShoulder1,right1,curbR,curbG,curbB);
+
+        if (static_cast<int>(stripeIndex)%4==0) {
+            const Vec3 centerA=trackPoint(trackId,p,-0.18f,0.026f);
+            const Vec3 centerB=trackPoint(trackId,p,0.18f,0.026f);
+            const Vec3 centerC=trackPoint(trackId,std::min(nextP,p+5.0f),0.18f,0.026f);
+            const Vec3 centerD=trackPoint(trackId,std::min(nextP,p+5.0f),-0.18f,0.026f);
+            quad(out,centerA,centerB,centerC,centerD,0.92f,0.83f,0.62f);
+        }
+        const Vec3 edgeL0=trackPoint(trackId,p,-halfWidth+0.35f,0.028f);
+        const Vec3 edgeL1=trackPoint(trackId,nextP,-halfWidth+0.35f,0.028f);
+        const Vec3 edgeR0=trackPoint(trackId,p,halfWidth-0.35f,0.028f);
+        const Vec3 edgeR1=trackPoint(trackId,nextP,halfWidth-0.35f,0.028f);
+        quad(out,edgeL0,trackPoint(trackId,p,-halfWidth+0.52f,0.028f),
+             trackPoint(trackId,nextP,-halfWidth+0.52f,0.028f),edgeL1,0.88f,0.88f,0.82f);
+        quad(out,trackPoint(trackId,p,halfWidth-0.52f,0.028f),edgeR0,edgeR1,
+             trackPoint(trackId,nextP,halfWidth-0.52f,0.028f),0.88f,0.88f,0.82f);
+    }
+
+    // Low roadside safety rails: short posts are independently generated per segment.
+    for (float p=std::ceil(startProgress/24.0f)*24.0f;p<endProgress;p+=24.0f) {
+        for (float side : {-1.0f,1.0f}) {
+            const Vec3 post=trackPoint(trackId,p,side*(halfWidth+2.65f),0.72f);
+            box(out,post,{0.24f,1.35f,0.30f},0.48f,0.53f,0.57f);
+            const Vec3 rail=trackPoint(trackId,p,side*(halfWidth+2.65f),1.25f);
+            box(out,rail,{0.18f,0.20f,4.0f},0.68f,0.70f,0.72f);
+        }
+    }
+}
+void buildCityProps(std::vector<Vertex>& out, float startProgress, float endProgress) {
+    const float half=nexus::GetTrackDefinition(0).roadHalfWidthMeters;
+    for (float p=startProgress+18.0f;p<endProgress;p+=42.0f) {
+        const int index=std::abs(static_cast<int>(p/42.0f));
+        for (float side : {-1.0f,1.0f}) {
+            const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
+            const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
+            const Vec3 center=trackPoint(0,p,lateral,height*0.5f);
+            const float shade=0.17f+static_cast<float>(index%4)*0.035f;
+            box(out,center,{10.0f,height,14.0f},shade,shade+0.025f,shade+0.055f);
+            const Vec3 window=trackPoint(0,p,lateral-side*5.02f,height*0.60f);
+            box(out,window,{0.05f,1.25f,2.1f},0.18f,0.40f,0.58f);
+            box(out,trackPoint(0,p,lateral-side*5.02f,height*0.36f),
+                {0.05f,1.25f,2.1f},0.20f,0.44f,0.62f);
+        }
+    }
+    const float landmark=std::floor(std::max(0.0f,startProgress)/nexus::kTrackLengthMeters)*nexus::kTrackLengthMeters+540.0f;
+    if (landmark>=startProgress && landmark<endProgress) {
+        const Vec3 left=trackPoint(0,landmark,-12.6f,3.2f);
+        const Vec3 right=trackPoint(0,landmark,12.6f,3.2f);
+        box(out,left,{1.0f,6.4f,1.2f},0.12f,0.17f,0.24f);
+        box(out,right,{1.0f,6.4f,1.2f},0.12f,0.17f,0.24f);
+        box(out,trackPoint(0,landmark,0.0f,6.0f),{26.0f,1.0f,1.4f},0.78f,0.045f,0.075f);
+        box(out,trackPoint(0,landmark,0.0f,6.75f),{18.0f,0.12f,1.45f},0.95f,0.20f,0.22f);
+    }
+}
+void buildCoastProps(std::vector<Vertex>& out, float startProgress, float endProgress) {
+    const float half=nexus::GetTrackDefinition(1).roadHalfWidthMeters;
+    for (float p=startProgress+16.0f;p<endProgress;p+=46.0f) {
+        const int index=static_cast<int>(p/46.0f);
+        palmTree(out,trackPoint(1,p,half+13.0f+static_cast<float>(index%3)*3.0f,0.0f).x,
+                 trackPoint(1,p,half+13.0f+static_cast<float>(index%3)*3.0f,0.0f).z,1.25f);
+        if (index%2==0) {
+            palmTree(out,trackPoint(1,p,-half-18.0f,0.0f).x,
+                     trackPoint(1,p,-half-18.0f,0.0f).z,1.0f);
+        }
+        if (index%3==0) {
+            const Vec3 hut=trackPoint(1,p,half+34.0f,2.2f);
+            box(out,hut,{7.0f,4.4f,8.0f},0.55f,0.33f,0.17f);
+            pyramid(out,trackPoint(1,p,half+34.0f,4.4f),8.2f,2.8f,9.2f,
+                    0.40f,0.12f,0.10f);
+        }
+    }
+    const float landmark=std::floor(std::max(0.0f,startProgress)/nexus::kTrackLengthMeters)*nexus::kTrackLengthMeters+720.0f;
+    if (landmark>=startProgress && landmark<endProgress) {
+        const Vec3 base=trackPoint(1,landmark,-58.0f,8.0f);
+        box(out,base,{5.0f,16.0f,5.0f},0.88f,0.84f,0.72f);
+        box(out,{base.x,base.y+8.2f,base.z},{5.5f,2.4f,5.5f},0.78f,0.07f,0.08f);
+        pyramid(out,{base.x,base.y+9.6f,base.z},5.6f,3.0f,5.6f,
+                0.90f,0.88f,0.79f);
+    }
+}
+void buildMountainProps(std::vector<Vertex>& out, float startProgress, float endProgress) {
+    const float half=nexus::GetTrackDefinition(2).roadHalfWidthMeters;
+    for (float p=startProgress+14.0f;p<endProgress;p+=38.0f) {
+        const int index=static_cast<int>(p/38.0f);
+        for (float side : {-1.0f,1.0f}) {
+            const float lateral=side*(half+28.0f+static_cast<float>(index%4)*6.0f);
+            const float height=27.0f+static_cast<float>((index*7)%5)*10.0f;
+            pyramid(out,trackPoint(2,p,lateral,height*0.2f),42.0f, height, 56.0f,
+                    0.18f,0.29f,0.22f);
+            if (index%2==0) {
+                const Vec3 rock=trackPoint(2,p,side*(half+7.0f),0.6f);
+                box(out,rock,{2.8f,1.2f,3.5f},0.30f,0.32f,0.29f);
+            }
+        }
+    }
+    const float landmark=std::floor(std::max(0.0f,startProgress)/nexus::kTrackLengthMeters)*nexus::kTrackLengthMeters+1080.0f;
+    if (landmark>=startProgress && landmark<endProgress) {
+        box(out,trackPoint(2,landmark,-12.3f,3.2f),{2.2f,6.4f,16.0f},0.23f,0.25f,0.25f);
+        box(out,trackPoint(2,landmark,12.3f,3.2f),{2.2f,6.4f,16.0f},0.23f,0.25f,0.25f);
+        box(out,trackPoint(2,landmark,0.0f,6.4f),{25.0f,2.2f,17.0f},0.19f,0.21f,0.22f);
+        box(out,trackPoint(2,landmark,0.0f,1.8f),{21.8f,0.25f,0.25f},0.08f,0.09f,0.10f);
+    }
+}
+void buildWorldChunk(int segment, std::vector<Vertex>& out) {
+    out.clear();
+    const float start=static_cast<float>(segment)*nexus::kWorldChunkLengthMeters;
+    const float end=start+nexus::kWorldChunkLengthMeters;
+    buildTerrainChunk(out,selectedMap,start,end);
+    buildRoadChunk(out,selectedMap,start,end);
+    if (selectedMap==0) buildCityProps(out,start,end);
+    else if (selectedMap==1) buildCoastProps(out,start,end);
+    else buildMountainProps(out,start,end);
+    // Start/finish gantry repeats at every lap boundary.
+    const int firstLap=std::max(0,static_cast<int>(std::floor(start/nexus::kTrackLengthMeters)));
+    for (int lap=firstLap;lap<=firstLap+1;++lap) {
+        const float p=static_cast<float>(lap)*nexus::kTrackLengthMeters;
+        if (p>=start && p<end) {
+            const Vec3 left=trackPoint(selectedMap,p,-12.4f,3.0f);
+            const Vec3 right=trackPoint(selectedMap,p,12.4f,3.0f);
+            box(out,left,{0.8f,6.0f,0.9f},0.70f,0.07f,0.09f);
+            box(out,right,{0.8f,6.0f,0.9f},0.70f,0.07f,0.09f);
+            box(out,trackPoint(selectedMap,p,0.0f,5.9f),{25.5f,0.9f,1.0f},
+                0.80f,0.07f,0.09f);
+        }
     }
 }
 
@@ -365,16 +501,55 @@ bool updateMesh(GLuint meshVao, GLuint meshVbo,
     return true;
 }
 
+bool syncWorldChunks(float worldZ) {
+    const float progress=nexus::TrackProgressFromZ(worldZ);
+    const int center=static_cast<int>(std::floor(progress/nexus::kWorldChunkLengthMeters));
+    for (int offset=-1;offset<kWorldChunkSlots-1;++offset) {
+        const int segment=center+offset;
+        const int slot=((segment%kWorldChunkSlots)+kWorldChunkSlots)%kWorldChunkSlots;
+        WorldChunk& chunk=worldChunks[static_cast<std::size_t>(slot)];
+        if (chunk.segmentIndex==segment) continue;
+
+        std::vector<Vertex> vertices;
+        buildWorldChunk(segment,vertices);
+        bool ok=false;
+        if (chunk.vao==0 || chunk.vbo==0) {
+            ok=createMesh(chunk.vao,chunk.vbo,vertices,GL_STATIC_DRAW);
+        } else {
+            ok=updateMesh(chunk.vao,chunk.vbo,vertices,GL_STATIC_DRAW);
+        }
+        if (!ok) {
+            LOGE("Unable to stream world chunk %d",segment);
+            return false;
+        }
+        chunk.vertexCount=static_cast<GLsizei>(vertices.size());
+        chunk.segmentIndex=segment;
+    }
+    return true;
+}
+
+void invalidateWorldChunks() {
+    for (WorldChunk& chunk : worldChunks) {
+        chunk.segmentIndex=std::numeric_limits<int>::min();
+    }
+}
+
 void destroyGpuResources() {
-    if (worldVao) glDeleteVertexArrays(1, &worldVao);
+    for (WorldChunk& chunk : worldChunks) {
+        if (chunk.vao) glDeleteVertexArrays(1,&chunk.vao);
+        if (chunk.vbo) glDeleteBuffers(1,&chunk.vbo);
+        chunk.vao=0;
+        chunk.vbo=0;
+        chunk.vertexCount=0;
+        chunk.segmentIndex=std::numeric_limits<int>::min();
+    }
     if (carVao) glDeleteVertexArrays(1, &carVao);
     if (smokeVao) glDeleteVertexArrays(1, &smokeVao);
-    if (worldVbo) glDeleteBuffers(1, &worldVbo);
     if (carVbo) glDeleteBuffers(1, &carVbo);
     if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
     if (program) glDeleteProgram(program);
-    worldVao = carVao = smokeVao = 0;
-    worldVbo = carVbo = smokeVbo = 0;
+    carVao = smokeVao = 0;
+    carVbo = smokeVbo = 0;
     program = 0;
     mvpLocation = -1;
 }
@@ -422,9 +597,12 @@ void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
 }
 void drawScene(const nexus::VehicleState& state) {
     const Mat4 vp=viewProjection(state);
-    glBindVertexArray(worldVao);
     setMvp(vp);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(worldVertices.size()));
+    for (const WorldChunk& chunk : worldChunks) {
+        if (chunk.vao==0) continue;
+        glBindVertexArray(chunk.vao);
+        glDrawArrays(GL_TRIANGLES,0,chunk.vertexCount);
+    }
 
     if (!cockpitCamera) {
         const Mat4 carMvp=multiply(vp,carModelMatrix(state));
@@ -439,6 +617,14 @@ void applyMapSky() {
     if (selectedMap==0) glClearColor(0.025f,0.045f,0.10f,1.0f);
     else if (selectedMap==1) glClearColor(0.78f,0.43f,0.25f,1.0f);
     else glClearColor(0.43f,0.62f,0.78f,1.0f);
+}
+
+void resetVehicleAtTrackStart() {
+    const nexus::TrackSample start=nexus::SampleTrack(selectedMap,0.0f);
+    vehicleState=nexus::VehicleState{};
+    vehicleState.x=start.centerX;
+    vehicleState.yaw=std::atan(start.centerSlopePerProgress);
+    driveInput=nexus::DriveInput{};
 }
 }
 
@@ -485,14 +671,13 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     glDisable(GL_CULL_FACE);
     {
         std::lock_guard<std::mutex> lock(stateMutex);
-        vehicleState=nexus::VehicleState{};
-        driveInput=nexus::DriveInput{};
+        resetVehicleAtTrackStart();
+        completedLaps=0;
     }
-    buildWorld();
     buildCar();
-    if (!createMesh(worldVao, worldVbo, worldVertices, GL_STATIC_DRAW) ||
-        !createMesh(carVao, carVbo, carVertices, GL_STATIC_DRAW) ||
-        !createMesh(smokeVao, smokeVbo, {}, GL_DYNAMIC_DRAW)) {
+    if (!createMesh(carVao, carVbo, carVertices, GL_STATIC_DRAW) ||
+        !createMesh(smokeVao, smokeVbo, {}, GL_DYNAMIC_DRAW) ||
+        !syncWorldChunks(0.0f)) {
         LOGE("Unable to initialize scene mesh buffers");
         destroyGpuResources();
         return;
@@ -518,12 +703,25 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         if (!paused) {
-            nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt);
-            // Road-edge contacts are resolved inside StepVehicle using the active track bounds.
-            if (vehicleState.z < -1380.0f) vehicleState.z=90.0f;
+            nexus::TrackBounds trackBounds;
+            trackBounds.followTrackCenterline=true;
+            trackBounds.trackId=selectedMap;
+            trackBounds.roadHalfWidthMeters=
+                nexus::GetTrackDefinition(selectedMap).roadHalfWidthMeters;
+            nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt,trackBounds);
+            if (vehicleState.z <= -nexus::kTrackLengthMeters) {
+                const nexus::TrackSample start=nexus::SampleTrack(selectedMap,0.0f);
+                vehicleState.z=0.0f;
+                vehicleState.x=start.centerX;
+                vehicleState.yaw=std::atan(start.centerSlopePerProgress);
+                vehicleState.lateralSpeed=0.0f;
+                ++completedLaps;
+                LOGI("Track lap completed: %d",completedLaps);
+            }
         }
         stateSnapshot=vehicleState;
     }
+    syncWorldChunks(stateSnapshot.z);
     applyMapSky();
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glUseProgram(program);
@@ -545,43 +743,49 @@ Java_com_nexus_racing_NativeRenderer_nativeToggleCamera(JNIEnv*,jclass) {
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSelectMap(JNIEnv*,jclass,jint mapId) {
-    selectedMap=std::clamp(static_cast<int>(mapId),0,2);
-    buildWorld();
-    if (!updateMesh(worldVao, worldVbo, worldVertices, GL_STATIC_DRAW)) {
-        LOGE("Unable to upload selected region mesh");
+    const int safeMap=std::clamp(static_cast<int>(mapId),0,2);
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        selectedMap=safeMap;
+        completedLaps=0;
+        resetVehicleAtTrackStart();
+    }
+    invalidateWorldChunks();
+    if (!syncWorldChunks(0.0f)) {
+        LOGE("Unable to initialize selected track chunks");
     }
     applyMapSky();
-    std::lock_guard<std::mutex> lock(stateMutex);
-    vehicleState=nexus::VehicleState{};
-    driveInput=nexus::DriveInput{};
-    LOGI("Selected region: %d",selectedMap);
+    LOGI("Selected region: %d",safeMap);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint vehicleId) {
-    selectedVehicle=std::clamp(static_cast<int>(vehicleId),0,2);
+    const int safeVehicle=std::clamp(static_cast<int>(vehicleId),0,2);
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        selectedVehicle=safeVehicle;
+        vehicleState.speed=0.0f;
+        vehicleState.lateralSpeed=0.0f;
+        vehicleState.yawRate=0.0f;
+        vehicleState.drifting=false;
+        vehicleState.driftAngle=0.0f;
+        vehicleState.bodyPitch=0.0f;
+        vehicleState.bodyPitchRate=0.0f;
+        vehicleState.bodyRoll=0.0f;
+        vehicleState.bodyRollRate=0.0f;
+        vehicleState.suspensionCompression.fill(0.12f);
+        vehicleState.suspensionVelocity.fill(0.0f);
+        vehicleState.frontSlipAngle=0.0f;
+        vehicleState.rearSlipAngle=0.0f;
+        vehicleState.frontLateralAcceleration=0.0f;
+        vehicleState.rearLateralAcceleration=0.0f;
+        vehicleState.collisionImpulse=0.0f;
+        vehicleState.collided=false;
+    }
     buildCar();
     if (!updateMesh(carVao, carVbo, carVertices, GL_STATIC_DRAW)) {
         LOGE("Unable to upload selected vehicle mesh");
     }
-    std::lock_guard<std::mutex> lock(stateMutex);
-    vehicleState.speed=0.0f;
-    vehicleState.lateralSpeed=0.0f;
-    vehicleState.yawRate=0.0f;
-    vehicleState.drifting=false;
-    vehicleState.driftAngle=0.0f;
-    vehicleState.bodyPitch=0.0f;
-    vehicleState.bodyPitchRate=0.0f;
-    vehicleState.bodyRoll=0.0f;
-    vehicleState.bodyRollRate=0.0f;
-    vehicleState.suspensionCompression.fill(0.12f);
-    vehicleState.suspensionVelocity.fill(0.0f);
-    vehicleState.frontSlipAngle=0.0f;
-    vehicleState.rearSlipAngle=0.0f;
-    vehicleState.frontLateralAcceleration=0.0f;
-    vehicleState.rearLateralAcceleration=0.0f;
-    vehicleState.collisionImpulse=0.0f;
-    vehicleState.collided=false;
-    LOGI("Selected vehicle: %d",selectedVehicle);
+    LOGI("Selected vehicle: %d",safeVehicle);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSetPaused(JNIEnv*,jclass,jboolean value) {
@@ -591,7 +795,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSetPaused(JNIEnv*,jclass,jboolean val
 }
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
-    float values[5]{};
+    float values[9]{};
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         values[0]=vehicleState.speed*3.6f;
@@ -599,8 +803,12 @@ Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
         values[2]=static_cast<float>(vehicleState.gear);
         values[3]=vehicleState.drifting?1.0f:0.0f;
         values[4]=vehicleState.lateralSpeed;
+        values[5]=nexus::TrackProgressFromZ(vehicleState.z);
+        values[6]=nexus::kTrackLengthMeters;
+        values[7]=static_cast<float>(selectedMap);
+        values[8]=static_cast<float>(completedLaps);
     }
-    jfloatArray result=env->NewFloatArray(5);
-    if (result) env->SetFloatArrayRegion(result,0,5,values);
+    jfloatArray result=env->NewFloatArray(9);
+    if (result) env->SetFloatArrayRegion(result,0,9,values);
     return result;
 }

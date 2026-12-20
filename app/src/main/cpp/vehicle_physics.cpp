@@ -1,4 +1,5 @@
 #include "vehicle_physics.h"
+#include "track_world.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +36,57 @@ void IntegrateSpring(float target, float dt, float frequency, float dampingRatio
 }
 
 void ResolveBoundaryCollision(VehicleState& state, const TrackBounds& rawBounds) {
+    if (rawBounds.followTrackCenterline) {
+        const TrackSample sample = SampleTrack(rawBounds.trackId, TrackProgressFromZ(state.z));
+        const float slope = sample.centerSlopePerProgress;
+        const float normalLength = std::sqrt(1.0f + slope * slope);
+        const float rightX = 1.0f / normalLength;
+        const float rightZ = -slope / normalLength;
+        const float forwardX = -slope / normalLength;
+        const float forwardZ = -1.0f / normalLength;
+        const float halfWidth = std::clamp(
+            std::isfinite(rawBounds.roadHalfWidthMeters)
+                ? rawBounds.roadHalfWidthMeters
+                : kTrackRoadHalfWidthMeters,
+            4.0f, 30.0f);
+        const float vehicleMargin = 1.25f;
+        const float safeOffset = halfWidth - vehicleMargin;
+        float offset = (state.x - sample.centerX) * rightX;
+        if (std::fabs(offset) > safeOffset) {
+            const float side = offset >= 0.0f ? 1.0f : -1.0f;
+            const float correction = side * safeOffset - offset;
+            state.x += rightX * correction;
+            state.z += rightZ * correction;
+
+            const float carForwardX = std::sin(state.yaw);
+            const float carForwardZ = -std::cos(state.yaw);
+            const float carRightX = std::cos(state.yaw);
+            const float carRightZ = std::sin(state.yaw);
+            float velocityX = carForwardX * state.speed + carRightX * state.lateralSpeed;
+            float velocityZ = carForwardZ * state.speed + carRightZ * state.lateralSpeed;
+            float normalVelocity = velocityX * rightX + velocityZ * rightZ;
+            float tangentVelocity = velocityX * forwardX + velocityZ * forwardZ;
+            const float outwardVelocity = normalVelocity * side;
+            state.collisionImpulse = outwardVelocity > 0.0f ? outwardVelocity : 0.0f;
+            if (outwardVelocity > 0.0f) {
+                const float restitution = std::clamp(FiniteOrZero(rawBounds.restitution), 0.0f, 0.5f);
+                const float damping = std::clamp(FiniteOrZero(rawBounds.tangentialDamping), 0.0f, 1.0f);
+                normalVelocity = -normalVelocity * restitution;
+                tangentVelocity *= damping;
+                state.yawRate *= 0.78f;
+            }
+            velocityX = forwardX * tangentVelocity + rightX * normalVelocity;
+            velocityZ = forwardZ * tangentVelocity + rightZ * normalVelocity;
+            state.speed = std::max(0.0f, velocityX * carForwardX + velocityZ * carForwardZ);
+            state.lateralSpeed = velocityX * carRightX + velocityZ * carRightZ;
+            state.collided = true;
+        } else {
+            state.collided = false;
+            state.collisionImpulse = 0.0f;
+        }
+        return;
+    }
+
     TrackBounds bounds = rawBounds;
     bounds.minX = FiniteOrZero(bounds.minX);
     bounds.maxX = std::isfinite(bounds.maxX) ? bounds.maxX : bounds.minX + 22.4f;

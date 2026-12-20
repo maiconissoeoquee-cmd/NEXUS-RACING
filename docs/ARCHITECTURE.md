@@ -38,3 +38,13 @@ Thermal throttling, sustained frame-time measurement, and device capability chec
 - The resulting body pitch and roll are applied to the rendered vehicle transform. Wheel geometry is still part of the procedural blockout; individual wheel animation and authored suspension rigs are future content work.
 - TrackBounds resolves contact with the current drivable area's edges, applies normal restitution and tangential damping, and reports the latest impact impulse. This is not yet arbitrary collision against buildings, vehicles, or detailed world meshes.
 - Three vehicle profiles have separate mass, acceleration, braking, wheelbase, weight bias, tire grip, steering and maximum-speed values. These are baseline calibrations; real-device handling and tire/suspension tuning remain open playtest items.
+
+## World streaming and track progress
+
+- track_world module is the shared source of truth for the three closed track centerlines, road widths, length, progress conversion, and samples used by rendering and physics.
+- Each circuit is a deterministic 5,400 m loop. Track frequencies are selected so the centerline joins at the start/finish line.
+- The renderer owns ten reusable world VAO/VBO slots. Each slot represents a 180 m segment; the active window keeps one segment behind the car and nine ahead. A slot is rebuilt only when its segment index leaves the rolling window.
+- Each streamed segment generates terrain, curved asphalt, edge/center markings, shoulders, safety rails, and track-specific procedural scenery. The city, coast and mountain sets have separate landmark silhouettes.
+- Native road collision checks lateral offset against the selected track centerline. Lap completion wraps the car back to the start line and increments the completed-lap counter.
+- Telemetry includes current lap distance, track length, selected track and completed laps. Android SharedPreferences stores selected region/vehicle plus the best cumulative distance and laps per region.
+- This is local track streaming, not asynchronous multi-region world streaming. Branch junctions, cross-region traversal, authored terrain/road assets and general mesh collision remain future work.

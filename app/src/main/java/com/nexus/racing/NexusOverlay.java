@@ -1,6 +1,7 @@
 package com.nexus.racing;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -52,6 +53,9 @@ final class NexusOverlay extends View {
     private float driftAngle = 0.0f;
     private float gear = 1.0f;
     private boolean drifting = false;
+    private float routeProgressMeters = 0.0f;
+    private float routeLengthMeters = 5400.0f;
+    private int completedLaps = 0;
     private boolean telemetryEnabled = true;
     private boolean telemetryRunning = false;
 
@@ -64,11 +68,25 @@ final class NexusOverlay extends View {
             } catch (UnsatisfiedLinkError ignored) {
                 // The GL surface may still be starting during the first UI frame.
             }
-            if (values != null && values.length >= 4) {
+            if (values != null && values.length >= 9) {
                 speedKmh = Math.max(0.0f, values[0]);
                 driftAngle = values[1];
                 gear = values[2];
                 drifting = values[3] > 0.5f;
+                routeProgressMeters = Math.max(0.0f, values[5]);
+                routeLengthMeters = Math.max(1.0f, values[6]);
+                int trackId = Math.max(0, Math.min(2, Math.round(values[7])));
+                completedLaps = Math.max(0, Math.round(values[8]));
+                float totalDistance = completedLaps * routeLengthMeters + routeProgressMeters;
+                SharedPreferences preferences = getContext().getSharedPreferences("nexus_racing", Context.MODE_PRIVATE);
+                String distanceKey = "track_best_distance_" + trackId;
+                String lapsKey = "track_best_laps_" + trackId;
+                float savedDistance = preferences.getFloat(distanceKey, 0.0f);
+                int savedLaps = preferences.getInt(lapsKey, 0);
+                if (totalDistance > savedDistance + 10.0f || completedLaps > savedLaps) {
+                    preferences.edit().putFloat(distanceKey, Math.max(savedDistance, totalDistance))
+                        .putInt(lapsKey, Math.max(savedLaps, completedLaps)).apply();
+                }
             }
             if (screen == DRIVE) invalidate();
             handler.postDelayed(this, 100L);
@@ -78,6 +96,9 @@ final class NexusOverlay extends View {
     NexusOverlay(Context context, Listener listener) {
         super(context);
         this.listener = listener;
+        SharedPreferences preferences = context.getSharedPreferences("nexus_racing", Context.MODE_PRIVATE);
+        selectedMap = Math.max(0, Math.min(2, preferences.getInt("selected_region", 0)));
+        selectedVehicle = Math.max(0, Math.min(2, preferences.getInt("selected_vehicle", 0)));
         // Keep the overlay on Android's normal hardware-accelerated Canvas path.
         startTelemetry();
     }
@@ -275,6 +296,10 @@ final class NexusOverlay extends View {
                  0xFFF5F7FA,true,Paint.Align.LEFT);
             text(c,MAP_SUBTITLES[i],rect.left+18*unit(),rect.bottom-28*unit(),9.6f,
                  0xFFBAC6D1,false,Paint.Align.LEFT);
+            SharedPreferences preferences = getContext().getSharedPreferences("nexus_racing", Context.MODE_PRIVATE);
+            float bestDistance = preferences.getFloat("track_best_distance_" + i, 0.0f);
+            text(c,String.format(java.util.Locale.US,"PROGRESSO SALVO  %.1f KM",bestDistance/1000.0f),
+                 rect.left+18*unit(),rect.bottom-9*unit(),8.0f,0xFFFF9299,true,Paint.Align.LEFT);
         }
         button(c,backRect(),"VOLTAR",false);
         button(c,mapConfirmRect(),"CONFIRMAR MAPA",true);
@@ -346,10 +371,19 @@ final class NexusOverlay extends View {
 
     private void drawDriveHud(Canvas c) {
         // Thin translucent bars keep the driving view visible.
-        panel(c,new RectF(w()*0.025f,h()*0.035f,w()*0.32f,h()*0.16f),0xAA090F18,12.0f);
+        panel(c,new RectF(w()*0.025f,h()*0.035f,w()*0.32f,h()*0.195f),0xAA090F18,12.0f);
         text(c,"NEXUS RACING",w()*0.045f,h()*0.09f,13.0f,0xFFF5F6F7,true,Paint.Align.LEFT);
         text(c,MAP_NAMES[selectedMap]+"  /  "+CAR_NAMES[selectedVehicle],w()*0.045f,h()*0.135f,
              9.0f,0xFFC2CDD8,false,Paint.Align.LEFT);
+        float routeFraction = Math.max(0.0f,Math.min(1.0f,routeProgressMeters/routeLengthMeters));
+        text(c,String.format(java.util.Locale.US,"VOLTA %d  •  %.0f%%",completedLaps+1,routeFraction*100.0f),
+             w()*0.045f,h()*0.176f,8.2f,0xFFFFA0A5,true,Paint.Align.LEFT);
+        fill(paint,0x665B6877);
+        RectF routeBar = new RectF(w()*0.045f,h()*0.183f,w()*0.295f,h()*0.188f);
+        c.drawRoundRect(routeBar,3*unit(),3*unit(),paint);
+        fill(paint,0xFFFF3542);
+        c.drawRoundRect(new RectF(routeBar.left,routeBar.top,
+            routeBar.left+routeBar.width()*routeFraction,routeBar.bottom),3*unit(),3*unit(),paint);
         button(c,cameraRect(),"CÂMERA",false);
         button(c,pauseRect(),"Ⅱ",false);
         drawMiniMap(c);
@@ -385,8 +419,25 @@ final class NexusOverlay extends View {
         panel(c,r,0xB809111B,10.0f);
         stroke(paint,0xFF77899B,5.0f*unit());
         Path road=new Path();
-        road.moveTo(r.centerX(),r.bottom-12*unit());
-        road.cubicTo(r.left+10*unit(),r.centerY(),r.right-10*unit(),r.centerY(),r.centerX(),r.top+12*unit());
+        if (selectedMap == 1) {
+            road.moveTo(r.centerX()-r.width()*0.18f,r.bottom-12*unit());
+            road.cubicTo(r.right-r.width()*0.06f,r.bottom-r.height()*0.34f,
+                         r.left+r.width()*0.10f,r.top+r.height()*0.48f,
+                         r.centerX()+r.width()*0.12f,r.top+12*unit());
+        } else if (selectedMap == 2) {
+            road.moveTo(r.centerX(),r.bottom-12*unit());
+            road.cubicTo(r.right-r.width()*0.04f,r.bottom-r.height()*0.28f,
+                         r.left+r.width()*0.02f,r.bottom-r.height()*0.58f,
+                         r.centerX()+r.width()*0.16f,r.centerY());
+            road.cubicTo(r.right-r.width()*0.02f,r.top+r.height()*0.28f,
+                         r.left+r.width()*0.04f,r.top+r.height()*0.22f,
+                         r.centerX()-r.width()*0.12f,r.top+12*unit());
+        } else {
+            road.moveTo(r.centerX(),r.bottom-12*unit());
+            road.cubicTo(r.left+8*unit(),r.bottom-r.height()*0.34f,
+                         r.right-8*unit(),r.top+r.height()*0.38f,
+                         r.centerX(),r.top+12*unit());
+        }
         c.drawPath(road,paint);
         fill(paint,0xFFFF3542);
         c.drawCircle(r.centerX(),r.centerY(),5.0f*unit(),paint);

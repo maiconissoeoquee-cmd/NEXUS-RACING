@@ -1,6 +1,7 @@
 package com.nexus.racing;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -8,6 +9,7 @@ import android.widget.FrameLayout;
 public final class MainActivity extends Activity implements NexusOverlay.Listener {
     private GameSurface surface;
     private NexusOverlay overlay;
+    private SharedPreferences gamePreferences;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -20,6 +22,11 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         root.addView(overlay, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        gamePreferences = getSharedPreferences("nexus_racing", MODE_PRIVATE);
+        int savedRegion = Math.max(0, Math.min(2, gamePreferences.getInt("selected_region", 0)));
+        int savedVehicle = Math.max(0, Math.min(2, gamePreferences.getInt("selected_vehicle", 0)));
+        surface.selectMap(savedRegion);
+        surface.selectVehicle(savedVehicle);
         surface.setGamePaused(true);
     }
 
@@ -35,11 +42,15 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     }
 
     @Override public void onMapSelected(int mapId) {
-        if (surface!=null) surface.selectMap(mapId);
+        int safeMap = Math.max(0, Math.min(2, mapId));
+        if (gamePreferences != null) gamePreferences.edit().putInt("selected_region", safeMap).apply();
+        if (surface!=null) surface.selectMap(safeMap);
     }
 
     @Override public void onVehicleSelected(int vehicleId) {
-        if (surface!=null) surface.selectVehicle(vehicleId);
+        int safeVehicle = Math.max(0, Math.min(2, vehicleId));
+        if (gamePreferences != null) gamePreferences.edit().putInt("selected_vehicle", safeVehicle).apply();
+        if (surface!=null) surface.selectVehicle(safeVehicle);
     }
 
     @Override public void onCameraToggle() {

@@ -18,6 +18,9 @@ struct TrackBounds {
     float maxZ = 1000000.0f;
     float restitution = 0.12f;
     float tangentialDamping = 0.78f;
+    bool followTrackCenterline = false;
+    int trackId = 0;
+    float roadHalfWidthMeters = 11.2f;
 };
 
 struct VehicleTuning {
