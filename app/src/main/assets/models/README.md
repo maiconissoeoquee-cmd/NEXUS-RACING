@@ -12,3 +12,13 @@ The supplied Centenario and V12 models are recorded as CC BY 4.0 in the reposito
 ## Beta packaging status
 
 The GLB importer and Android AssetManager bridge are present, but the licensed Centenario and V12 binary files must be included at the exact paths above for the detailed models to appear in a build. Without those files, the game intentionally shows its procedural fallbacks. Do not treat the optional engine-only GLB as a complete vehicle model.
+
+
+## Optional arsenal showcase
+
+The garage can also display three static models under `models/arsenal/`:
+- `bren_mk_2.glb`
+- `gewehr_43.glb`
+- `low_poly_mp40-gun_for_mobile__indie_games.glb`
+
+The optimized archive is distributed separately as `nexus-racing-arsenal-0.3.zip`. Copy its three GLBs into this directory before building. The garage's ARSENAL button only displays the models; no firing or combat features are implemented. See repository `ASSET_CREDITS.md`.

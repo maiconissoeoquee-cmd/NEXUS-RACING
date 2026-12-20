@@ -70,6 +70,10 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         if (surface!=null) surface.setGaragePreview(enabled);
     }
 
+    @Override public void onGarageShowcaseAssetChanged(int assetId) {
+        if (surface!=null) surface.setGarageShowcaseAsset(assetId);
+    }
+
     @Override public void onGraphicsQualityChanged(int quality) {
         int safeQuality = Math.max(0, Math.min(3, quality));
         if (gamePreferences != null) gamePreferences.edit().putInt("graphics_quality", safeQuality).apply();

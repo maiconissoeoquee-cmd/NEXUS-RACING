@@ -89,3 +89,7 @@ The beta menu now includes a graphics-settings screen with four persistent prese
 The current world slice contains three separate 5.4 km circuits, a three-lap race, free drive, three camera modes, multi-touch steering/throttle/brake/handbrake, a 3D garage preview and locally saved records. The current lighting is stylized directional GLES lighting; it is not a production PBR/HDR pipeline.
 
 The Centenario and V12 GLB importer slots are implemented, but the two binary models are not yet packaged in the repository's Android assets. Until they are added under app/src/main/assets/models with the exact names listed in that folder's README, the game uses procedural fallback vehicles. The uploaded engine-only model is not a complete exterior car model.
+
+
+## Arsenal showcase
+The garage can switch from vehicles to a static visual collection of Bren Mk II, Gewehr 43 and MP40 GLB models. Place the three files from `nexus-racing-arsenal-0.3.zip` under `app/src/main/assets/models/arsenal/` before building. This does not add weapon firing or combat mechanics.

@@ -66,3 +66,11 @@ This file records third-party assets considered for inclusion. Only assets with 
 
 - cgltf 1.15 — MIT; see app/src/main/cpp/third_party/CGLTF_LICENSE.txt.
 - stb_image v2.34 — public domain; see app/src/main/cpp/third_party/STB_IMAGE_NOTICE.txt and the retained upstream header.
+
+
+## Static arsenal showcase models
+- **Bren Mk 2** — author Shorty_Digitan; CC BY 4.0; source: https://sketchfab.com/3d-models/bren-mk-2-49cdc2f6f7054083a448fe54b9c07123
+- **Gewehr 43** — author Losss; CC BY-SA 4.0; source: https://sketchfab.com/3d-models/gewehr-43-0e0b22d20bc2468f8429735b73fdc6ea
+- **Low Poly MP40-Gun for Mobile & Indie Games** — author nanan; CC BY 4.0; source: https://sketchfab.com/3d-models/low-poly-mp40-gun-for-mobile-indie-games-236289b1fd994a7988bdf09715708417
+
+The packaged copies preserve mesh geometry, node hierarchy and base-color appearance. Opaque base-color textures are reduced to 512 px / JPEG quality 82 for mobile package size. Unsupported normal, occlusion and metallic-roughness texture maps are omitted because the current renderer does not implement those channels. The models are displayed as static collection items only; no combat mechanics are present.

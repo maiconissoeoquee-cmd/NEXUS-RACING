@@ -25,6 +25,7 @@ final class NexusOverlay extends View {
         void onPauseChanged(boolean paused);
         void onExitRequested();
         void onGaragePreviewChanged(boolean enabled);
+        void onGarageShowcaseAssetChanged(int assetId);
         void onGraphicsQualityChanged(int quality);
     }
 
@@ -50,6 +51,9 @@ final class NexusOverlay extends View {
         "SUPERCAR  •  MOTOR CENTRAL", "COUPÉ PERFORMANCE  •  TRAÇÃO ESPORTIVA",
         "STREET MUSCLE  •  TORQUE ELEVADO"
     };
+    private static final String[] ARSENAL_NAMES = {
+        "BREN MK II", "GEWEHR 43", "MP40"
+    };
     private static final int[] CAR_TOP_SPEED_KMH = {259, 281, 238};
     private static final float[] CAR_ACCELERATION = {18.5f, 19.5f, 21.0f};
     private static final float[] CAR_GRIP = {1.03f, 1.10f, 0.99f};
@@ -62,6 +66,8 @@ final class NexusOverlay extends View {
     private final long introStartMs = SystemClock.uptimeMillis();
     private int selectedMap = 0;
     private int selectedVehicle = 0;
+    private boolean garageArsenalMode = false;
+    private int selectedArsenalAsset = 0;
     private int graphicsQuality = 2;
     private static final String[] GRAPHICS_NAMES = {"BAIXO", "MÉDIO", "ALTO", "EXTREMO"};
     private static final String[] GRAPHICS_HINTS = {
@@ -288,6 +294,7 @@ final class NexusOverlay extends View {
     private RectF carPrevRect() { return new RectF(w()*0.12f,h()*0.54f,w()*0.20f,h()*0.67f); }
     private RectF carNextRect() { return new RectF(w()*0.80f,h()*0.54f,w()*0.88f,h()*0.67f); }
     private RectF carConfirmRect() { return new RectF(w()*0.68f,h()*0.82f,w()*0.93f,h()*0.93f); }
+    private RectF garageModeRect() { return new RectF(w()*0.68f,h()*0.14f,w()*0.93f,h()*0.235f); }
     private RectF pauseRect() { return new RectF(w()*0.91f,h()*0.055f,w()*0.975f,h()*0.15f); }
     private RectF cameraRect() { return new RectF(w()*0.82f,h()*0.055f,w()*0.895f,h()*0.15f); }
     private RectF resumeRect() { return new RectF(w()*0.38f,h()*0.55f,w()*0.62f,h()*0.66f); }
@@ -534,26 +541,34 @@ final class NexusOverlay extends View {
         fill(paint,0x7600070F);
         c.drawRect(0,0,w(),h(),paint);
         drawBrand(c,w()*0.065f,h()*0.16f,31.0f);
-        text(c,"GARAGEM 3D NEXUS",w()*0.065f,h()*0.255f,18.0f,
+        text(c,garageArsenalMode?"ARSENAL VISUAL 3D":"GARAGEM 3D NEXUS",w()*0.065f,h()*0.255f,18.0f,
              0xFFF1F3F5,true,Paint.Align.LEFT);
+        button(c,garageModeRect(),garageArsenalMode?"VER CARROS":"ABRIR ARSENAL",garageArsenalMode);
         RectF vehiclePanel=new RectF(w()*0.22f,h()*0.30f,w()*0.78f,h()*0.82f);
         panel(c,vehiclePanel,0x55202D3A,18.0f);
-        text(c,"VISTA 3D  •  GIRO AUTOMÁTICO",w()*0.50f,h()*0.36f,9.0f,
-             0xFFDCE4EC,true,Paint.Align.CENTER);
-        text(c,CAR_NAMES[selectedVehicle],w()*0.50f,h()*0.65f,22.0f,
-             0xFFF4F6F8,true,Paint.Align.CENTER);
-        text(c,CAR_SPECS[selectedVehicle],w()*0.50f,h()*0.695f,10.0f,
-             0xFFAFBBC7,false,Paint.Align.CENTER);
-        drawGarageStat(c,"VEL. MÁX.",CAR_TOP_SPEED_KMH[selectedVehicle]+" km/h",
-            CAR_TOP_SPEED_KMH[selectedVehicle]/300.0f,w()*0.28f,h()*0.75f,w()*0.14f);
-        drawGarageStat(c,"ACELERAÇÃO",String.format(java.util.Locale.US,"%.1f",CAR_ACCELERATION[selectedVehicle]),
-            CAR_ACCELERATION[selectedVehicle]/24.0f,w()*0.43f,h()*0.75f,w()*0.14f);
-        drawGarageStat(c,"ADERÊNCIA",String.format(java.util.Locale.US,"%.2f",CAR_GRIP[selectedVehicle]),
-            CAR_GRIP[selectedVehicle]/1.2f,w()*0.58f,h()*0.75f,w()*0.14f);
+        text(c,garageArsenalMode?"MODELO 3D  •  COLEÇÃO ESTÁTICA":"VISTA 3D  •  GIRO AUTOMÁTICO",
+             w()*0.50f,h()*0.36f,9.0f,0xFFDCE4EC,true,Paint.Align.CENTER);
+        String showcaseName=garageArsenalMode?ARSENAL_NAMES[selectedArsenalAsset]:CAR_NAMES[selectedVehicle];
+        text(c,showcaseName,w()*0.50f,h()*0.65f,22.0f,0xFFF4F6F8,true,Paint.Align.CENTER);
+        if (garageArsenalMode) {
+            text(c,"MODELO GLB ORIGINAL  •  APENAS EXPOSIÇÃO VISUAL",
+                 w()*0.50f,h()*0.695f,8.5f,0xFFAFBBC7,false,Paint.Align.CENTER);
+            text(c,"MALHAS E PEÇAS DO MODELO PRESERVADAS",
+                 w()*0.50f,h()*0.725f,8.0f,0xFFFFA0A5,true,Paint.Align.CENTER);
+        } else {
+            text(c,CAR_SPECS[selectedVehicle],w()*0.50f,h()*0.695f,10.0f,
+                 0xFFAFBBC7,false,Paint.Align.CENTER);
+            drawGarageStat(c,"VEL. MÁX.",CAR_TOP_SPEED_KMH[selectedVehicle]+" km/h",
+                CAR_TOP_SPEED_KMH[selectedVehicle]/300.0f,w()*0.28f,h()*0.75f,w()*0.14f);
+            drawGarageStat(c,"ACELERAÇÃO",String.format(java.util.Locale.US,"%.1f",CAR_ACCELERATION[selectedVehicle]),
+                CAR_ACCELERATION[selectedVehicle]/24.0f,w()*0.43f,h()*0.75f,w()*0.14f);
+            drawGarageStat(c,"ADERÊNCIA",String.format(java.util.Locale.US,"%.2f",CAR_GRIP[selectedVehicle]),
+                CAR_GRIP[selectedVehicle]/1.2f,w()*0.58f,h()*0.75f,w()*0.14f);
+        }
         button(c,carPrevRect(),"‹",false);
         button(c,carNextRect(),"›",false);
         button(c,backRect(),"VOLTAR",false);
-        button(c,carConfirmRect(),"USAR ESTE CARRO",true);
+        button(c,carConfirmRect(),garageArsenalMode?"FECHAR EXPOSIÇÃO":"USAR ESTE CARRO",true);
     }
 
     private void drawGarageStat(Canvas c,String label,String value,float fraction,
@@ -773,6 +788,8 @@ final class NexusOverlay extends View {
                 screen=MAPS;
             } else if (inside(homeGarageRect(),x,y)) {
                 screen=GARAGE;
+                garageArsenalMode=false;
+                listener.onGarageShowcaseAssetChanged(-1);
                 listener.onGaragePreviewChanged(true);
             } else if (inside(homeSettingsRect(),x,y)) {
                 screen=SETTINGS;
@@ -806,18 +823,38 @@ final class NexusOverlay extends View {
             }
         } else if (screen==GARAGE) {
             if (inside(backRect(),x,y)) {
+                garageArsenalMode=false;
+                listener.onGarageShowcaseAssetChanged(-1);
                 listener.onGaragePreviewChanged(false);
                 screen=HOME;
+            } else if (inside(garageModeRect(),x,y)) {
+                garageArsenalMode=!garageArsenalMode;
+                listener.onGarageShowcaseAssetChanged(garageArsenalMode?selectedArsenalAsset:-1);
             } else if (inside(carConfirmRect(),x,y)) {
-                listener.onVehicleSelected(selectedVehicle);
-                listener.onGaragePreviewChanged(false);
-                screen=HOME;
+                if (garageArsenalMode) {
+                    garageArsenalMode=false;
+                    listener.onGarageShowcaseAssetChanged(-1);
+                } else {
+                    listener.onVehicleSelected(selectedVehicle);
+                    listener.onGaragePreviewChanged(false);
+                    screen=HOME;
+                }
             } else if (inside(carPrevRect(),x,y)) {
-                selectedVehicle=(selectedVehicle+2)%3;
-                listener.onVehicleSelected(selectedVehicle);
+                if (garageArsenalMode) {
+                    selectedArsenalAsset=(selectedArsenalAsset+ARSENAL_NAMES.length-1)%ARSENAL_NAMES.length;
+                    listener.onGarageShowcaseAssetChanged(selectedArsenalAsset);
+                } else {
+                    selectedVehicle=(selectedVehicle+2)%3;
+                    listener.onVehicleSelected(selectedVehicle);
+                }
             } else if (inside(carNextRect(),x,y)) {
-                selectedVehicle=(selectedVehicle+1)%3;
-                listener.onVehicleSelected(selectedVehicle);
+                if (garageArsenalMode) {
+                    selectedArsenalAsset=(selectedArsenalAsset+1)%ARSENAL_NAMES.length;
+                    listener.onGarageShowcaseAssetChanged(selectedArsenalAsset);
+                } else {
+                    selectedVehicle=(selectedVehicle+1)%3;
+                    listener.onVehicleSelected(selectedVehicle);
+                }
             }
         } else if (screen==PAUSE) {
             if (inside(resumeRect(),x,y)) {
@@ -877,11 +914,14 @@ final class NexusOverlay extends View {
             if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP) {
                 int index=event.getActionIndex();
                 float x=event.getX(index),y=event.getY(index);
-                if (action==MotionEvent.ACTION_UP && inside(cameraRect(),x,y)) {
+                if (inside(cameraRect(),x,y)) {
                     listener.onCameraToggle();
-                } else if (action==MotionEvent.ACTION_UP && inside(pauseRect(),x,y)) {
+                } else if (inside(pauseRect(),x,y)) {
                     screen=PAUSE;
+                    releaseControls();
                     listener.onPauseChanged(true);
+                    invalidate();
+                    return true;
                 }
                 updateDriveControls(event,index);
                 invalidate();

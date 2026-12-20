@@ -61,10 +61,15 @@ int importedCarVehicleId = -1;
 int importedCarAttemptedVehicleId = -1;
 std::vector<ImportedGpuMesh> importedCarGpuMeshes;
 std::vector<GLuint> importedImageTextures;
-constexpr int kImportedVehicleCount = 2;
-constexpr const char* kImportedVehiclePaths[kImportedVehicleCount] = {
+constexpr int kImportedCarCount = 2;
+constexpr int kWeaponShowcaseCount = 3;
+constexpr int kImportedAssetCount = kImportedCarCount + kWeaponShowcaseCount;
+constexpr const char* kImportedAssetPaths[kImportedAssetCount] = {
     "models/lamborghini_centenario_lp-770_interior_sdc.glb",
-    "models/fictional_supercar_-_v12_goblin.glb"
+    "models/fictional_supercar_-_v12_goblin.glb",
+    "models/arsenal/bren_mk_2.glb",
+    "models/arsenal/gewehr_43.glb",
+    "models/arsenal/low_poly_mp40-gun_for_mobile__indie_games.glb"
 };
 int surfaceWidth = 1;
 int surfaceHeight = 1;
@@ -74,6 +79,7 @@ int completedLaps = 0;
 int cameraMode = 0; // 0: close chase, 1: long chase, 2: cockpit
 bool cameraReady = false;
 bool garagePreview = false;
+int garageShowcaseAssetId = -1; // -1 = selected car; 0..2 = static weapon showcase
 float garageOrbitAngle = kPi;
 Vec3 smoothedCameraEye{};
 Vec3 smoothedCameraTarget{};
@@ -902,7 +908,7 @@ bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
 }
 
 void loadImportedCarCpu(int vehicleId) {
-    if (vehicleId<0 || vehicleId>=kImportedVehicleCount) {
+    if (vehicleId<0 || vehicleId>=kImportedAssetCount) {
         if (importedCarVehicleId!=vehicleId) {
             destroyImportedCarGpu();
             importedCarAsset=nexus::assets::GltfAsset{};
@@ -922,9 +928,9 @@ void loadImportedCarCpu(int vehicleId) {
     importedCarAttemptedVehicleId=vehicleId;
 
     std::vector<std::uint8_t> bytes;
-    const char* assetPath=kImportedVehiclePaths[vehicleId];
+    const char* assetPath=kImportedAssetPaths[vehicleId];
     if (!readAndroidAsset(assetPath,&bytes)) {
-        LOGI("Optional detailed vehicle asset not packaged: %s; using procedural fallback",assetPath);
+        LOGI("Optional GLB asset not packaged: %s; using fallback",assetPath);
         return;
     }
     std::string error;
@@ -960,8 +966,18 @@ bool uploadImportedCarGpu() {
         LOGE("Detailed car GLB contains no renderable triangle primitives");
         return false;
     }
+    std::vector<bool> requiredImages(importedCarAsset.images.size(),false);
+    for (const auto& material:importedCarAsset.materials) {
+        if (material.baseColorTexture<0 ||
+            static_cast<std::size_t>(material.baseColorTexture)>=importedCarAsset.textures.size()) continue;
+        const int imageIndex=importedCarAsset.textures[
+            static_cast<std::size_t>(material.baseColorTexture)].imageIndex;
+        if (imageIndex>=0 && static_cast<std::size_t>(imageIndex)<requiredImages.size())
+            requiredImages[static_cast<std::size_t>(imageIndex)]=true;
+    }
     importedImageTextures.assign(importedCarAsset.images.size(),0);
     for (std::size_t i=0;i<importedCarAsset.images.size();++i) {
+        if (!requiredImages[i]) continue;
         const auto& image=importedCarAsset.images[i];
         if (image.bytes.empty()) continue;
         nexus::assets::DecodedImage decoded;
@@ -1089,9 +1105,10 @@ Mat4 importedCarNormalizationMatrix() {
     }
     // GLB is Y-up. Compensate for each vehicle's profile scale so the composed
     // model matrix still fits inside the same 2.05 x 1.55 x 4.65 m envelope.
-    const float profileWidth=selectedVehicle==1?0.98f:(selectedVehicle==2?1.04f:1.0f);
-    const float profileHeight=selectedVehicle==1?0.91f:(selectedVehicle==2?0.96f:1.0f);
-    const float profileLength=selectedVehicle==1?1.08f:(selectedVehicle==2?1.02f:1.0f);
+    const bool isVehicleModel=importedCarVehicleId>=0 && importedCarVehicleId<kImportedCarCount;
+    const float profileWidth=isVehicleModel?(selectedVehicle==1?0.98f:(selectedVehicle==2?1.04f:1.0f)):1.0f;
+    const float profileHeight=isVehicleModel?(selectedVehicle==1?0.91f:(selectedVehicle==2?0.96f:1.0f)):1.0f;
+    const float profileLength=isVehicleModel?(selectedVehicle==1?1.08f:(selectedVehicle==2?1.02f:1.0f)):1.0f;
     const float fitX=2.05f/(sizeX*profileWidth);
     const float fitY=1.55f/(sizeY*profileHeight);
     const float fitZ=4.65f/(sizeZ*profileLength);
@@ -1103,8 +1120,7 @@ Mat4 importedCarNormalizationMatrix() {
                                  -(minZ+sizeZ*0.5f)*fit),uniformScale);
 }
 
-void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state,float steering) {
-    const Mat4 baseModel=multiply(carModelMatrix(state),importedCarNormalizationMatrix());
+void drawImportedMeshes(const Mat4& vp,const Mat4& baseModel,float steering) {
     glUniform1i(useTextureLocation,0);
     for (const ImportedGpuMesh& mesh:importedCarGpuMeshes) {
         if (!mesh.vao) continue;
@@ -1131,6 +1147,41 @@ void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state,float steer
     }
     glUniform1i(useTextureLocation,0);
     glBindVertexArray(0);
+}
+
+void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state,float steering) {
+    const Mat4 baseModel=multiply(carModelMatrix(state),importedCarNormalizationMatrix());
+    drawImportedMeshes(vp,baseModel,steering);
+}
+
+Mat4 importedShowcaseModelMatrix() {
+    const float sx=importedCarAsset.boundsMax[0]-importedCarAsset.boundsMin[0];
+    const float sy=importedCarAsset.boundsMax[1]-importedCarAsset.boundsMin[1];
+    const float sz=importedCarAsset.boundsMax[2]-importedCarAsset.boundsMin[2];
+    Mat4 orientation=identity();
+    if (sy>=sx && sy>=sz) {
+        // Most rifle GLBs are authored upright along local Y; lay them on their side for display.
+        const float c=0.0f, s=-1.0f;
+        orientation.v[0]=c; orientation.v[1]=s;
+        orientation.v[4]=-s; orientation.v[5]=c;
+    } else if (sz>=sx && sz>=sy) {
+        // Other weapon GLBs use local Z as their long axis.
+        orientation=rotationY(-kPi*0.5f);
+    }
+    const float minX=importedCarAsset.boundsMin[0];
+    const float minY=importedCarAsset.boundsMin[1];
+    const float minZ=importedCarAsset.boundsMin[2];
+    const float maxExtent=std::max(0.001f,std::max(sx,std::max(sy,sz)));
+    const float fit=1.35f/maxExtent;
+    Mat4 uniformScale=identity();
+    uniformScale.v[0]=uniformScale.v[5]=uniformScale.v[10]=fit;
+    const Mat4 center=multiply(translation(
+        -(minX+sx*0.5f)*fit,-(minY+sy*0.5f)*fit,-(minZ+sz*0.5f)*fit),uniformScale);
+    return multiply(translation(0.0f,0.20f,0.0f),multiply(orientation,center));
+}
+
+void drawImportedShowcaseAsset(const Mat4& vp) {
+    drawImportedMeshes(vp,importedShowcaseModelMatrix(),0.0f);
 }
 
 void setMvp(const Mat4& mvp) { glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v); }
@@ -1168,9 +1219,12 @@ void updateCamera(const nexus::VehicleState& state, float dt) {
 void updateGarageCamera(float dt) {
     garageOrbitAngle=std::remainder(garageOrbitAngle+std::max(0.0f,dt)*0.22f,
                                    2.0f*kPi);
-    const Vec3 desiredEye{std::sin(garageOrbitAngle)*8.8f,3.15f,
-                          std::cos(garageOrbitAngle)*8.8f};
-    const Vec3 desiredTarget{0.0f,0.78f,0.0f};
+    const float radius=garageShowcaseAssetId>=0?3.8f:8.8f;
+    const float height=garageShowcaseAssetId>=0?1.55f:3.15f;
+    const float targetHeight=garageShowcaseAssetId>=0?0.20f:0.78f;
+    const Vec3 desiredEye{std::sin(garageOrbitAngle)*radius,height,
+                          std::cos(garageOrbitAngle)*radius};
+    const Vec3 desiredTarget{0.0f,targetHeight,0.0f};
     if (!cameraReady) {
         smoothedCameraEye=desiredEye;
         smoothedCameraTarget=desiredTarget;
@@ -1226,8 +1280,12 @@ void drawScene(const nexus::VehicleState& state, float steering) {
         setMvp(vp);
         glBindVertexArray(garagePlatformVao);
         glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(garageFloorVertices.size()));
-        if (selectedVehicle<kImportedVehicleCount &&
-            importedCarVehicleId==selectedVehicle && !importedCarGpuMeshes.empty()) {
+        if (garageShowcaseAssetId>=0 &&
+            importedCarVehicleId==kImportedCarCount+garageShowcaseAssetId &&
+            !importedCarGpuMeshes.empty()) {
+            drawImportedShowcaseAsset(vp);
+        } else if (garageShowcaseAssetId<0 && selectedVehicle<kImportedCarCount &&
+                   importedCarVehicleId==selectedVehicle && !importedCarGpuMeshes.empty()) {
             drawImportedCar(vp,state,0.0f);
         } else {
             glBindVertexArray(carVao);
@@ -1257,7 +1315,7 @@ void drawScene(const nexus::VehicleState& state, float steering) {
     }
 
     if (cameraMode!=2) {
-        if (selectedVehicle<kImportedVehicleCount &&
+        if (selectedVehicle<kImportedCarCount &&
             importedCarVehicleId==selectedVehicle && !importedCarGpuMeshes.empty()) {
             drawImportedCar(vp,state,steering);
         } else {
@@ -1542,15 +1600,34 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSetGaragePreview(JNIEnv*,jclass,jboolean enabled) {
     garagePreview=enabled==JNI_TRUE;
     cameraReady=false;
+    garageShowcaseAssetId=-1;
     if (garagePreview) {
-        std::lock_guard<std::mutex> lock(stateMutex);
-        paused=true;
-        driveInput=nexus::DriveInput{};
-        vehicleState=nexus::VehicleState{};
-        vehicleState.x=0.0f;
-        vehicleState.z=0.0f;
-        vehicleState.yaw=0.0f;
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            paused=true;
+            driveInput=nexus::DriveInput{};
+            vehicleState=nexus::VehicleState{};
+            vehicleState.x=0.0f;
+            vehicleState.z=0.0f;
+            vehicleState.yaw=0.0f;
+        }
+        loadImportedCarCpu(selectedVehicle);
+        if (importedCarCpuReady && importedCarVehicleId==selectedVehicle)
+            uploadImportedCarGpu();
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetGarageShowcaseAsset(JNIEnv*,jclass,jint assetId) {
+    if (!garagePreview) return;
+    const int safeAsset=std::clamp(static_cast<int>(assetId),-1,kWeaponShowcaseCount-1);
+    garageShowcaseAssetId=safeAsset;
+    cameraReady=false;
+    const int importedAsset=safeAsset<0?selectedVehicle:kImportedCarCount+safeAsset;
+    loadImportedCarCpu(importedAsset);
+    if (importedCarCpuReady && importedCarVehicleId==importedAsset)
+        uploadImportedCarGpu();
+    LOGI("Garage showcase asset: %d",safeAsset);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -39,6 +39,10 @@ final class GameSurface extends GLSurfaceView {
         queueEvent(() -> NativeRenderer.nativeSetGaragePreview(enabled));
     }
 
+    void setGarageShowcaseAsset(int assetId) {
+        queueEvent(() -> NativeRenderer.nativeSetGarageShowcaseAsset(assetId));
+    }
+
     void setGraphicsQuality(int quality) {
         queueEvent(() -> NativeRenderer.nativeSetGraphicsQuality(quality));
     }
