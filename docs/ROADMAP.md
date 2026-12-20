@@ -6,7 +6,7 @@
 - [x] Driving 0.4: four-corner suspension spring/damper response, front/rear tire slip curves with grip saturation, longitudinal and lateral load transfer, drivable-boundary collision response, per-vehicle handling profiles, and chassis pitch/roll rendering.
 - [ ] World 0.5 (core implemented; junction work remains): three separate 5.4 km closed circuits, deterministic curved route profiles, rolling 10-slot terrain/road chunk streaming, city/coast/mountain scenery and landmarks, track-edge collision, lap rollover, and locally saved per-track distance/laps. Physical branch/junction roads and seamless travel between regions remain open.
 - [x] Driving UX 0.55: procedural car-shell refinements, separate animated/steering wheels, smooth three-mode camera, larger multi-touch zones, garage performance stats, three-lap race flow, countdown, timing, results and free drive.
-- [ ] Content 0.6: verified licensed detailed car models with interiors, PBR materials, LODs, audio, customization parts.
+- [ ] Content 0.6: glTF/GLB importer, verified detailed car models with interiors, PBR materials, LODs, audio, customization parts. Asset intake and license inventory started; see docs/ASSET_INTAKE.md.
 - [ ] Gameplay 0.7: traffic AI, additional race events and checkpoints, minimap from world data, garage economy and upgrades.
 - [ ] Atmosphere 0.8: dynamic weather, wet-road response, day/night cycle, shadows, reflections and device quality tiers.
 - [ ] Online 0.9: server-authoritative sessions, matchmaking, state replication, interpolation, reconnect and anti-cheat boundaries.
@@ -33,3 +33,9 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 - Urban chunks add repeating lamp posts; coastal chunks add beach details; mountain chunks add reflective edge posts and warning boards. These are procedural set dressing, not full dynamic lighting or general mesh collision.
 - The circuits are still procedural prototype content. They are not authored production environments, and the three regions are not connected into one seamless open world.
 - Physical road junctions/branch routes, general object collision, and real-device visual/performance review are not yet complete.
+
+## Asset intake — December 2026
+
+- Uploaded models and environment packs have been inventoried before packaging. See ASSET_CREDITS.md for attribution and docs/ASSET_INTAKE.md for technical fit, rendering gaps, and acceptance gates.
+- The current renderer is still procedural vertex color; no uploaded GLB is claimed as integrated until the importer, textures, materials, node transforms, and runtime behavior have been tested.
+- The Lamborghini Centenario is the primary hero-car candidate; the lighter V12 Goblin is the first wheel/suspension rig test candidate. Source archives remain outside the runtime asset bundle.

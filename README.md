@@ -63,3 +63,7 @@ Pushes run native vehicle, track-world and race-session regression tests. Androi
 ## Asset policy
 
 Only ship art/audio assets with verified redistribution rights. Record each source, author, license, and attribution in ASSET_CREDITS.md before adding it to a distributable build.
+
+## Asset intake
+
+The current renderer still uses procedural vertex-color meshes. Detailed GLB models and city packs are being audited before runtime integration; they are not yet represented as playable in-game assets. See ASSET_CREDITS.md and docs/ASSET_INTAKE.md. Use python tools/audit_glb_assets.py <asset.glb|asset.zip> to inspect model structure, embedded license metadata, and archive contents without extracting ZIP files.

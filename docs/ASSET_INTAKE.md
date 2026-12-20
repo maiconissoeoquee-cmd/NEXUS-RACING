@@ -1,0 +1,42 @@
+# Stage 5 — Asset intake and rendering plan
+
+## Current technical baseline
+
+The current renderer builds colored procedural vertices and submits them through OpenGL ES 3.0. It does not yet load glTF/GLB scenes, textures, PBR materials, or authored node hierarchies. The uploaded models are therefore inspected candidates, not integrated game content yet. Dropping the raw files into the APK would only increase its size without displaying them.
+
+## Supplied asset audit
+
+| Asset | Observed contents | Decision |
+|---|---|---|
+| Lamborghini Centenario LP-770 | 43.2 MB GLB; about 325.7k triangles; 81 meshes, 108 nodes, 44 materials, 7 embedded images, 1 animation | Primary detailed car candidate. Keep the interior and test the animation; build LODs before broad use. |
+| V12 Goblin | 9.2 MB GLB; about 86.6k triangles; 16 meshes, 40 nodes, 5 materials, 9 embedded images; named wheel and suspension nodes; no interior | Secondary vehicle and first wheel/suspension rig test. Much lighter than the Centenario. |
+| Car Engine | 35.2 MB GLB; about 422.9k triangles; 21 meshes, 25 nodes, 10 materials; no embedded textures | Garage/showcase detail only after optimization; do not repeat on the track. |
+| Lamborghini Essenza SCV12 steering wheel | 27.0 MB GLB; about 328.1k triangles; 29 meshes, 46 nodes, 21 materials, 6 embedded images | Cockpit detail candidate; too dense for immediate use. Confirm source-page attribution before shipping. |
+| Downtown City MegaKit Standard | ZIP contains 459 3D model files and 75 texture files; supplied license says CC0 1.0 | Select a small set of buildings/props and convert only those needed. |
+| Kenney City Kit Roads 1.1 | ZIP contains 201 3D model files and 337 texture files; supplied license says CC0 | Strong source for road furniture and roadside props. |
+| Docklands 02 4K EXR | 83.6 MB EXR environment image | HOLD until source and redistribution license are confirmed; convert to a runtime-friendly environment format only after approval. |
+
+Triangle and mesh counts are an intake estimate from the supplied GLB metadata/accessors. They are not a GPU-performance benchmark.
+
+## Integration order
+
+1. **Importer foundation:** use a maintained glTF 2.0 parser (cgltf is a candidate) and support GLB scene/node transforms, triangle primitives, indexed geometry, normals, UVs, and embedded PNG/JPEG images. Vendor the parser with its license notice.
+2. **Material/render path:** extend the current position/color shader path to normals, UVs, base-color factors and textures first. Add metallic/roughness and supported material extensions incrementally; unsupported extensions must fall back visibly and safely rather than fail loading.
+3. **First in-game car:** import the Centenario into a dedicated asset bundle, normalize its scale/orientation, keep its hierarchy, and test wheel/steering animation. If its authored animation is unsuitable for the driving rig, use the V12 Goblin node names to validate a separate wheel/suspension rig.
+4. **Performance tiers:** produce high/medium/low LODs, use mipmaps, reduce draw calls by grouping compatible materials, and compress textures for the target GPU. OpenGL ES 3.0 guarantees ETC2/EAC; ASTC must be selected only after checking device support.
+5. **City dressing:** convert a small, curated subset from the two city packs; prefer instancing for repeated props, add simple collision proxies, and keep distant scenery at lower detail.
+6. **Audio and atmosphere:** add licensed engine, tire, road, and ambience sounds; then add environment lighting, day/night and weather as independent tested features.
+
+## Acceptance gates
+
+- A valid GLB loads without crashing and reports useful parser errors for malformed files.
+- Scene node transforms and mesh bounds are preserved; the car is upright, correctly scaled, and aligned with the existing vehicle coordinate system.
+- Base-color textures appear correctly; missing/unsupported texture or material features use a documented fallback.
+- Wheels rotate and front wheels steer without breaking the source model hierarchy.
+- GL resources are released and rebuilt correctly on EGL context loss.
+- Low/Medium/High/Extreme settings change real renderer budgets (LOD, texture resolution, view distance, shadows/effects), not just labels.
+- Native regression tests remain green; Android/device visual and thermal checks happen before the next APK milestone.
+
+## Packaging policy
+
+Do not add all source ZIPs or every raw model to the application. Keep source archives outside the runtime asset bundle; convert only selected assets into optimized game-ready files. A large APK is acceptable when its content is genuinely used, but APK size is not itself a quality target. Intermediate feature commits do not require an APK build.
