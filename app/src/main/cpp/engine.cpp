@@ -22,6 +22,7 @@
 #include "gltf_texture.h"
 #include "player_controller.h"
 #include "traffic_signal.h"
+#include "weapon_system.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
@@ -120,9 +121,14 @@ struct CityTrafficAgent { float progress=0.0f; float speed=0.0f; float lane=0.0f
 struct CityPedestrianAgent { float progress=0.0f; float speed=0.0f; float lateral=0.0f; int direction=1; };
 constexpr int kCityTrafficCount=8;
 constexpr int kCityPedestrianCount=8;
+constexpr int kTrainingTargetCount=6;
+struct TrainingTarget { float x=0.0f; float z=0.0f; float yaw=0.0f; int health=100; bool active=true; };
 std::array<CityTrafficAgent,kCityTrafficCount> cityTraffic{};
 std::array<CityPedestrianAgent,kCityPedestrianCount> cityPedestrians{};
+std::array<TrainingTarget,kTrainingTargetCount> trainingTargets{};
 bool cityAgentsInitialized=false;
+nexus::WeaponState weaponState{};
+int trainingTargetsHit=0;
 bool paused = true;
 std::mutex stateMutex;
 nexus::VehicleState vehicleState;
@@ -132,7 +138,11 @@ nexus::PlayerState playerState;
 nexus::PlayerInput playerInput;
 bool playerOnFoot=false;
 std::vector<Vertex> playerVertices;
+std::vector<Vertex> trainingTargetVertices;
+std::vector<Vertex> weaponVertices;
 GLuint playerVao=0, playerVbo=0;
+GLuint trainingTargetVao=0, trainingTargetVbo=0;
+GLuint weaponVao=0, weaponVbo=0;
 std::vector<Vertex> carVertices;
 std::vector<Vertex> wheelVertices;
 std::vector<Vertex> garageFloorVertices;
@@ -362,6 +372,47 @@ void buildPlayerMesh(std::vector<Vertex>& out,float phase) {
                    {0.075f,0.085f,0.075f},0.70f,0.49f,0.35f);
 }
 
+void buildTrainingTargetMesh(std::vector<Vertex>& out) {
+    out.clear();
+    box(out,{0.0f,0.92f,0.0f},{0.62f,0.95f,0.40f},0.52f,0.055f,0.065f);
+    buildEllipsoid(out,{0.0f,1.62f,0.0f},{0.22f,0.24f,0.22f},0.22f,0.24f,0.27f);
+    box(out,{0.0f,1.18f,-0.23f},{0.34f,0.19f,0.045f},0.96f,0.62f,0.12f);
+    buildLimbSegment(out,{-0.38f,1.25f,0.0f},{-0.46f,0.64f,0.0f},0.085f,0.28f,0.30f,0.34f);
+    buildLimbSegment(out,{0.38f,1.25f,0.0f},{0.46f,0.64f,0.0f},0.085f,0.28f,0.30f,0.34f);
+    buildLimbSegment(out,{-0.17f,0.48f,0.0f},{-0.17f,0.12f,0.0f},0.10f,0.16f,0.18f,0.21f);
+    buildLimbSegment(out,{0.17f,0.48f,0.0f},{0.17f,0.12f,0.0f},0.10f,0.16f,0.18f,0.21f);
+    box(out,{-0.17f,0.07f,-0.08f},{0.26f,0.12f,0.36f},0.075f,0.085f,0.10f);
+    box(out,{0.17f,0.07f,-0.08f},{0.26f,0.12f,0.36f},0.075f,0.085f,0.10f);
+}
+void buildWeaponMesh(std::vector<Vertex>& out) {
+    out.clear();
+    // Temporary low-poly carbine; replace with Bren/Gewehr GLB when supplied.
+    box(out,{0.41f,1.03f,-0.47f},{0.18f,0.17f,0.70f},0.10f,0.12f,0.14f);
+    box(out,{0.41f,1.06f,-0.93f},{0.075f,0.075f,0.40f},0.055f,0.065f,0.075f);
+    box(out,{0.41f,0.91f,-0.29f},{0.105f,0.23f,0.16f},0.13f,0.145f,0.16f);
+    box(out,{0.41f,1.16f,-0.38f},{0.09f,0.08f,0.23f},0.18f,0.19f,0.20f);
+    box(out,{0.41f,1.18f,-0.57f},{0.06f,0.055f,0.12f},0.08f,0.09f,0.10f);
+}
+void drawWeapon(const Mat4& vp,const nexus::PlayerState& player) {
+    Mat4 model=rotationY(player.yaw);
+    model.v[12]=player.x; model.v[13]=0.0f; model.v[14]=player.z;
+    setMvpWithModel(multiply(vp,model),model);
+    glBindVertexArray(weaponVao);
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(weaponVertices.size()));
+    glBindVertexArray(0);
+}
+void drawTrainingTargets(const Mat4& vp) {
+    if(selectedMap!=0 || raceSession.phase!=nexus::RacePhase::FreeDrive) return;
+    glBindVertexArray(trainingTargetVao);
+    for(const TrainingTarget& target:trainingTargets) {
+        if(!target.active) continue;
+        Mat4 model=rotationY(target.yaw);
+        model.v[12]=target.x; model.v[13]=0.0f; model.v[14]=target.z;
+        setMvpWithModel(multiply(vp,model),model);
+        glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(trainingTargetVertices.size()));
+    }
+    glBindVertexArray(0);
+}
 void buildGaragePlatform(std::vector<Vertex>& out) {
     out.clear();
     box(out,{0.0f,-0.18f,0.0f},{18.0f,0.30f,18.0f},0.055f,0.070f,0.090f);
@@ -450,6 +501,53 @@ void updateCityAgents(float dt) {
         agent.progress+=static_cast<float>(agent.direction)*agent.speed*dt;
         if (agent.progress<0.0f) agent.progress+=nexus::kTrackLengthMeters;
         if (agent.progress>=nexus::kTrackLengthMeters) agent.progress-=nexus::kTrackLengthMeters;
+    }
+}
+
+void resetTrainingTargets() {
+    const float progress[kTrainingTargetCount]={78.0f,162.0f,252.0f,342.0f,432.0f,522.0f};
+    const float lateral[kTrainingTargetCount]={-24.0f,25.0f,-31.0f,31.0f,-24.0f,25.0f};
+    for(int i=0;i<kTrainingTargetCount;++i) {
+        const nexus::TrackSample sample=nexus::SampleTrack(0,progress[i]);
+        const Vec3 position=trackPoint(0,progress[i],lateral[i],0.0f);
+        TrainingTarget& target=trainingTargets[static_cast<std::size_t>(i)];
+        target.x=position.x;
+        target.z=position.z;
+        target.yaw=std::atan(sample.centerSlopePerProgress);
+        target.health=100;
+        target.active=true;
+    }
+    trainingTargetsHit=0;
+}
+int activeTrainingTargets() {
+    int count=0;
+    for(const TrainingTarget& target:trainingTargets) if(target.active) ++count;
+    return count;
+}
+void fireTrainingRifle() {
+    if(!playerOnFoot || selectedMap!=0 ||
+       raceSession.phase!=nexus::RacePhase::FreeDrive || paused) return;
+    if(!nexus::TryFireWeapon(weaponState)) return;
+    const Vec3 forward=forwardVector(playerState.yaw);
+    TrainingTarget* best=nullptr;
+    float bestAlong=std::numeric_limits<float>::max();
+    for(TrainingTarget& target:trainingTargets) {
+        if(!target.active) continue;
+        const float dx=target.x-playerState.x;
+        const float dz=target.z-playerState.z;
+        const float along=dx*forward.x+dz*forward.z;
+        const float side=std::fabs(dx*forward.z-dz*forward.x);
+        if(along<=0.0f || along>65.0f || side>1.45f || along>=bestAlong) continue;
+        bestAlong=along;
+        best=&target;
+    }
+    if(best) {
+        best->health-=34;
+        if(best->health<=0) {
+            best->health=0;
+            best->active=false;
+            ++trainingTargetsHit;
+        }
     }
 }
 
@@ -1338,8 +1436,12 @@ void destroyGpuResources() {
     if (smokeVao) glDeleteVertexArrays(1, &smokeVao);
     if (garagePlatformVao) glDeleteVertexArrays(1, &garagePlatformVao);
     if (playerVao) glDeleteVertexArrays(1, &playerVao);
+    if (trainingTargetVao) glDeleteVertexArrays(1,&trainingTargetVao);
+    if (weaponVao) glDeleteVertexArrays(1,&weaponVao);
     if (carVbo) glDeleteBuffers(1, &carVbo);
     if (playerVbo) glDeleteBuffers(1, &playerVbo);
+    if (trainingTargetVbo) glDeleteBuffers(1,&trainingTargetVbo);
+    if (weaponVbo) glDeleteBuffers(1,&weaponVbo);
     if (wheelVbo) glDeleteBuffers(1, &wheelVbo);
     if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
     if (garagePlatformVbo) glDeleteBuffers(1, &garagePlatformVbo);
@@ -1349,6 +1451,8 @@ void destroyGpuResources() {
     carVbo = wheelVbo = smokeVbo = 0;
     garagePlatformVao = garagePlatformVbo = 0;
     playerVao = playerVbo = 0;
+    trainingTargetVao=trainingTargetVbo=0;
+    weaponVao=weaponVbo=0;
     program = 0;
     mvpLocation = -1;
     useTextureLocation = -1;
@@ -1957,7 +2061,11 @@ void drawScene(const nexus::VehicleState& state,float steering,
             drawPlayer(vp,pedestrian);
         }
     }
-    if(playerOnFoot) drawPlayer(vp,playerState);
+    drawTrainingTargets(vp);
+    if(playerOnFoot) {
+        drawPlayer(vp,playerState);
+        drawWeapon(vp,playerState);
+    }
     glUniform1i(useTextureLocation,0);
     glBindVertexArray(0);
     drawDriftSmoke(vp,state);
@@ -2099,12 +2207,18 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     loadImportedCarCpu(selectedVehicle);
     loadCityAssetsCpu();
     resetCityAgents();
+    resetTrainingTargets();
+    nexus::ResetWeapon(weaponState);
     buildCar();
     buildWheelMesh();
     buildPlayerMesh(playerVertices,0.0f);
+    buildTrainingTargetMesh(trainingTargetVertices);
+    buildWeaponMesh(weaponVertices);
     buildGaragePlatform(garageFloorVertices);
     if (!createMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||
         !createMesh(playerVao,playerVbo,playerVertices,GL_DYNAMIC_DRAW) ||
+        !createMesh(trainingTargetVao,trainingTargetVbo,trainingTargetVertices,GL_STATIC_DRAW) ||
+        !createMesh(weaponVao,weaponVbo,weaponVertices,GL_STATIC_DRAW) ||
         !createMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW) ||
         !createMesh(smokeVao,smokeVbo,{},GL_DYNAMIC_DRAW) ||
         !createMesh(garagePlatformVao,garagePlatformVbo,garageFloorVertices,GL_STATIC_DRAW) ||
@@ -2145,6 +2259,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
             } else if (raceSession.phase==nexus::RacePhase::Running ||
                        raceSession.phase==nexus::RacePhase::FreeDrive) {
                 if (playerOnFoot && raceSession.phase==nexus::RacePhase::FreeDrive) {
+                    nexus::TickWeapon(weaponState,dt);
                     nexus::StepPlayer(playerState,playerInput,dt,selectedMap);
                     playerInput.lookDelta=0.0f;
                     buildPlayerMesh(playerVertices,playerState.walkPhase);
@@ -2260,6 +2375,17 @@ Java_com_nexus_racing_NativeRenderer_nativeSetPlayerInput(JNIEnv*,jclass,jfloat 
     playerInput.forward=std::clamp(std::isfinite(forward)?forward:0.0f,-1.0f,1.0f);
     playerInput.strafe=std::clamp(std::isfinite(strafe)?strafe:0.0f,-1.0f,1.0f);
     playerInput.lookDelta=std::clamp(playerInput.lookDelta+(std::isfinite(lookDelta)?lookDelta:0.0f),-0.65f,0.65f);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeFireWeapon(JNIEnv*,jclass) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    fireTrainingRifle();
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeReloadWeapon(JNIEnv*,jclass) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    if(playerOnFoot && selectedMap==0 && raceSession.phase==nexus::RacePhase::FreeDrive)
+        nexus::BeginWeaponReload(weaponState);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeExitVehicle(JNIEnv*,jclass) {
@@ -2399,6 +2525,8 @@ Java_com_nexus_racing_NativeRenderer_nativeStartFreeDrive(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);
     resetVehicleAtTrackStart();
     playerOnFoot=false; playerInput=nexus::PlayerInput{};
+    nexus::ResetWeapon(weaponState);
+    resetTrainingTargets();
     completedLaps=0;
     nexus::StartFreeDrive(raceSession);
     paused=false;
@@ -2412,7 +2540,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSetPaused(JNIEnv*,jclass,jboolean val
 }
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
-    float values[17]{};
+    float values[20]{};
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         values[0]=playerOnFoot?0.0f:vehicleState.speed*3.6f;
@@ -2432,8 +2560,11 @@ Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
         values[14]=raceSession.lapElapsedSeconds;
         values[15]=static_cast<float>(cameraMode);
         values[16]=playerOnFoot?1.0f:0.0f;
+        values[17]=static_cast<float>(weaponState.magazine);
+        values[18]=static_cast<float>(weaponState.reserveAmmo);
+        values[19]=static_cast<float>(activeTrainingTargets());
     }
-    jfloatArray result=env->NewFloatArray(17);
-    if (result) env->SetFloatArrayRegion(result,0,17,values);
+    jfloatArray result=env->NewFloatArray(20);
+    if (result) env->SetFloatArrayRegion(result,0,20,values);
     return result;
 }
