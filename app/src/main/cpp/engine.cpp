@@ -38,6 +38,7 @@ std::array<WorldChunk, kWorldChunkSlots> worldChunks{};
 GLuint carVao = 0, carVbo = 0;
 GLuint wheelVao = 0, wheelVbo = 0;
 GLuint smokeVao = 0, smokeVbo = 0;
+GLuint garagePlatformVao = 0, garagePlatformVbo = 0;
 GLint mvpLocation = -1;
 GLint useTextureLocation = -1;
 GLint baseColorSamplerLocation = -1;
@@ -54,6 +55,8 @@ int selectedVehicle = 0;
 int completedLaps = 0;
 int cameraMode = 0; // 0: close chase, 1: long chase, 2: cockpit
 bool cameraReady = false;
+bool garagePreview = false;
+float garageOrbitAngle = kPi;
 Vec3 smoothedCameraEye{};
 Vec3 smoothedCameraTarget{};
 float wheelRotationAngle = 0.0f;
@@ -64,6 +67,7 @@ nexus::DriveInput driveInput;
 nexus::RaceSession raceSession;
 std::vector<Vertex> carVertices;
 std::vector<Vertex> wheelVertices;
+std::vector<Vertex> garageFloorVertices;
 std::chrono::steady_clock::time_point previousFrame;
 
 void destroyImportedCarGpu();
@@ -195,6 +199,13 @@ void box(std::vector<Vertex>& out, Vec3 center, Vec3 size,
     quad(out,p[3],p[2],p[6],p[7],r,g,blue);
     quad(out,p[4],p[5],p[1],p[0],r,g,blue);
 }
+void buildGaragePlatform(std::vector<Vertex>& out) {
+    out.clear();
+    box(out,{0.0f,-0.18f,0.0f},{18.0f,0.30f,18.0f},0.055f,0.070f,0.090f);
+    box(out,{0.0f,-0.015f,0.0f},{8.6f,0.035f,7.2f},0.19f,0.035f,0.045f);
+    box(out,{0.0f,0.012f,0.0f},{8.2f,0.035f,6.8f},0.10f,0.12f,0.15f);
+}
+
 void pyramid(std::vector<Vertex>& out, Vec3 center, float width, float height,
              float depth, float r, float g, float blue) {
     const Vec3 a{center.x-width*0.5f,center.y,center.z-depth*0.5f};
@@ -711,13 +722,16 @@ void destroyGpuResources() {
     if (carVao) glDeleteVertexArrays(1, &carVao);
     if (wheelVao) glDeleteVertexArrays(1, &wheelVao);
     if (smokeVao) glDeleteVertexArrays(1, &smokeVao);
+    if (garagePlatformVao) glDeleteVertexArrays(1, &garagePlatformVao);
     if (carVbo) glDeleteBuffers(1, &carVbo);
     if (wheelVbo) glDeleteBuffers(1, &wheelVbo);
     if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
+    if (garagePlatformVbo) glDeleteBuffers(1, &garagePlatformVbo);
     destroyImportedCarGpu();
     if (program) glDeleteProgram(program);
     carVao = wheelVao = smokeVao = 0;
     carVbo = wheelVbo = smokeVbo = 0;
+    garagePlatformVao = garagePlatformVbo = 0;
     program = 0;
     mvpLocation = -1;
     useTextureLocation = -1;
@@ -966,6 +980,24 @@ void updateCamera(const nexus::VehicleState& state, float dt) {
         scale(sub(desiredTarget,smoothedCameraTarget),alpha));
 }
 
+void updateGarageCamera(float dt) {
+    garageOrbitAngle=std::remainder(garageOrbitAngle+std::max(0.0f,dt)*0.22f,
+                                   2.0f*kPi);
+    const Vec3 desiredEye{std::sin(garageOrbitAngle)*8.8f,3.15f,
+                          std::cos(garageOrbitAngle)*8.8f};
+    const Vec3 desiredTarget{0.0f,0.78f,0.0f};
+    if (!cameraReady) {
+        smoothedCameraEye=desiredEye;
+        smoothedCameraTarget=desiredTarget;
+        cameraReady=true;
+        return;
+    }
+    const float alpha=1.0f-std::exp(-std::max(0.0f,dt)*3.0f);
+    smoothedCameraEye=add(smoothedCameraEye,scale(sub(desiredEye,smoothedCameraEye),alpha));
+    smoothedCameraTarget=add(smoothedCameraTarget,
+        scale(sub(desiredTarget,smoothedCameraTarget),alpha));
+}
+
 Mat4 viewProjection(const nexus::VehicleState&) {
     const Mat4 projection=perspective(65.0f*kPi/180.0f,
         static_cast<float>(surfaceWidth)/static_cast<float>(std::max(1,surfaceHeight)),
@@ -999,6 +1031,27 @@ void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
 }
 void drawScene(const nexus::VehicleState& state, float steering) {
     const Mat4 vp=viewProjection(state);
+    if (garagePreview) {
+        glUniform1i(useTextureLocation,0);
+        setMvp(vp);
+        glBindVertexArray(garagePlatformVao);
+        glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(garageFloorVertices.size()));
+        if (selectedVehicle==0 && !importedCarGpuMeshes.empty()) {
+            drawImportedCar(vp,state);
+        } else {
+            glBindVertexArray(carVao);
+            setMvp(multiply(vp,carModelMatrix(state)));
+            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
+            glBindVertexArray(wheelVao);
+            for (int wheel=0;wheel<4;++wheel) {
+                setMvp(multiply(vp,wheelModelMatrix(state,wheel,0.0f)));
+                glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
+            }
+        }
+        glUniform1i(useTextureLocation,0);
+        glBindVertexArray(0);
+        return;
+    }
     setMvp(vp);
     for (const WorldChunk& chunk : worldChunks) {
         if (chunk.vao==0) continue;
@@ -1103,9 +1156,11 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     loadImportedCarCpu();
     buildCar();
     buildWheelMesh();
+    buildGaragePlatform(garageFloorVertices);
     if (!createMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||
         !createMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW) ||
         !createMesh(smokeVao,smokeVbo,{},GL_DYNAMIC_DRAW) ||
+        !createMesh(garagePlatformVao,garagePlatformVbo,garageFloorVertices,GL_STATIC_DRAW) ||
         !syncWorldChunks(0.0f)) {
         LOGE("Unable to initialize scene mesh buffers");
         destroyGpuResources();
@@ -1168,9 +1223,11 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
         stateSnapshot=vehicleState;
         steeringSnapshot=driveInput.steering;
     }
-    updateCamera(stateSnapshot,dt);
-    syncWorldChunks(stateSnapshot.z);
-    applyMapSky();
+    if (garagePreview) updateGarageCamera(dt);
+    else updateCamera(stateSnapshot,dt);
+    if (!garagePreview) syncWorldChunks(stateSnapshot.z);
+    if (garagePreview) glClearColor(0.018f,0.025f,0.038f,1.0f);
+    else applyMapSky();
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glUseProgram(program);
     drawScene(stateSnapshot,steeringSnapshot);
@@ -1240,6 +1297,21 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
     }
     LOGI("Selected vehicle: %d",safeVehicle);
 }
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetGaragePreview(JNIEnv*,jclass,jboolean enabled) {
+    garagePreview=enabled==JNI_TRUE;
+    cameraReady=false;
+    if (garagePreview) {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        paused=true;
+        driveInput=nexus::DriveInput{};
+        vehicleState=nexus::VehicleState{};
+        vehicleState.x=0.0f;
+        vehicleState.z=0.0f;
+        vehicleState.yaw=0.0f;
+    }
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeStartRace(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);

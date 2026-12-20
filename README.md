@@ -15,7 +15,7 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 - Three camera modes: close chase, wide chase and cockpit, with smoothed chase-camera movement.
 - Live km/h speedometer, gear indicator, mini-map illustration, drift angle/status indicator, race countdown, lap progress and elapsed timer.
 - Two play flows: a three-lap race with a three-second countdown, finish/results screen, elapsed time, best lap and per-track saved records; and unrestricted free drive.
-- Garage performance readouts for maximum speed, acceleration and grip, matched to native car tuning.
+- 3D garage showroom with an orbiting camera, rendered selected car, translucent controls and performance readouts for maximum speed, acceleration and grip matched to native car tuning.
 - Startup credit screen: “NEXUS RACING — DESENVOLVIDO POR MAICON”, which fades into the main menu.
 - Imported GLB bounds are automatically centered and fitted into a safe vehicle envelope while preserving model proportions.
 - Frame-rate-independent vehicle handling with tire slip curves, grip saturation, four-corner spring/damper suspension, load transfer, chassis roll/pitch and bounded collision response.
@@ -80,4 +80,4 @@ The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src
 The GLB CPU importer also preserves embedded images and maps base-color texture references. The gltf_texture module decodes image bytes to RGBA using upstream stb_image v2.34; the Android renderer uploads base-color textures and renders them when a model asset is present.
 
 
-The Android renderer can load an optional detailed vehicle from app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb and fits its imported bounds into the game vehicle space. The binary asset is not bundled in the repository yet, so the procedural Centenario fallback remains active until the model is packaged and device validation is complete. The other two vehicles also use procedural fallback meshes; a production 3D showroom and imported wheel animation remain pending.
+The Android renderer can load an optional detailed vehicle from app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb and fits its imported bounds into the game vehicle space. The binary asset is not bundled in the repository yet, so the procedural Centenario fallback remains active until the model is packaged and device validation is complete. The other two vehicles also use procedural fallback meshes; imported wheel-node animation and final device validation remain pending.

@@ -35,6 +35,10 @@ final class GameSurface extends GLSurfaceView {
         queueEvent(() -> NativeRenderer.nativeSetPaused(paused));
     }
 
+    void setGaragePreview(boolean enabled) {
+        queueEvent(() -> NativeRenderer.nativeSetGaragePreview(enabled));
+    }
+
     void startRace() {
         queueEvent(NativeRenderer::nativeStartRace);
     }

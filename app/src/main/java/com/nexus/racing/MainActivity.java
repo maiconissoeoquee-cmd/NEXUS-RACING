@@ -64,6 +64,9 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     @Override public void onCameraToggle() {
         if (surface!=null) surface.toggleCamera();
     }
+    @Override public void onGaragePreviewChanged(boolean enabled) {
+        if (surface!=null) surface.setGaragePreview(enabled);
+    }
 
     @Override public void onPauseChanged(boolean paused) {
         if (surface!=null) surface.setGamePaused(paused);

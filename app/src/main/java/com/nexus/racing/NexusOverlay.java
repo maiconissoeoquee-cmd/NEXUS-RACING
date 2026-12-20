@@ -24,6 +24,7 @@ final class NexusOverlay extends View {
         void onCameraToggle();
         void onPauseChanged(boolean paused);
         void onExitRequested();
+        void onGaragePreviewChanged(boolean enabled);
     }
 
     private static final int HOME = 0;
@@ -195,6 +196,7 @@ final class NexusOverlay extends View {
     void showHome() {
         screen = HOME;
         releaseControls();
+        if (listener!=null) listener.onGaragePreviewChanged(false);
         invalidate();
     }
 
@@ -483,14 +485,15 @@ final class NexusOverlay extends View {
     }
 
     private void drawGarage(Canvas c) {
-        fill(paint,0xE600070F);
+        fill(paint,0x7600070F);
         c.drawRect(0,0,w(),h(),paint);
         drawBrand(c,w()*0.065f,h()*0.16f,31.0f);
-        text(c,"GARAGEM NEXUS",w()*0.065f,h()*0.255f,18.0f,
+        text(c,"GARAGEM 3D NEXUS",w()*0.065f,h()*0.255f,18.0f,
              0xFFF1F3F5,true,Paint.Align.LEFT);
         RectF vehiclePanel=new RectF(w()*0.22f,h()*0.30f,w()*0.78f,h()*0.82f);
-        panel(c,vehiclePanel,0xE91A2430,18.0f);
-        drawHeroCar(c,w()*0.50f,h()*0.49f,0.72f);
+        panel(c,vehiclePanel,0x55202D3A,18.0f);
+        text(c,"VISTA 3D  •  GIRO AUTOMÁTICO",w()*0.50f,h()*0.36f,9.0f,
+             0xFFDCE4EC,true,Paint.Align.CENTER);
         text(c,CAR_NAMES[selectedVehicle],w()*0.50f,h()*0.65f,22.0f,
              0xFFF4F6F8,true,Paint.Align.CENTER);
         text(c,CAR_SPECS[selectedVehicle],w()*0.50f,h()*0.695f,10.0f,
@@ -724,6 +727,7 @@ final class NexusOverlay extends View {
                 screen=MAPS;
             } else if (inside(homeGarageRect(),x,y)) {
                 screen=GARAGE;
+                listener.onGaragePreviewChanged(true);
             }
         } else if (screen==MAPS) {
             if (inside(backRect(),x,y)) screen=HOME;
@@ -734,14 +738,19 @@ final class NexusOverlay extends View {
                 for (int i=0;i<3;i++) if (inside(mapCard(i),x,y)) selectedMap=i;
             }
         } else if (screen==GARAGE) {
-            if (inside(backRect(),x,y)) screen=HOME;
-            else if (inside(carConfirmRect(),x,y)) {
+            if (inside(backRect(),x,y)) {
+                listener.onGaragePreviewChanged(false);
+                screen=HOME;
+            } else if (inside(carConfirmRect(),x,y)) {
                 listener.onVehicleSelected(selectedVehicle);
+                listener.onGaragePreviewChanged(false);
                 screen=HOME;
             } else if (inside(carPrevRect(),x,y)) {
                 selectedVehicle=(selectedVehicle+2)%3;
+                listener.onVehicleSelected(selectedVehicle);
             } else if (inside(carNextRect(),x,y)) {
                 selectedVehicle=(selectedVehicle+1)%3;
+                listener.onVehicleSelected(selectedVehicle);
             }
         } else if (screen==PAUSE) {
             if (inside(resumeRect(),x,y)) {
