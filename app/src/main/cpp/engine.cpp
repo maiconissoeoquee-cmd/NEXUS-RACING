@@ -1577,7 +1577,8 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
         vehicleState.collisionImpulse=0.0f;
         vehicleState.collided=false;
     }
-    loadImportedCarCpu(safeVehicle);
+    const int carAsset=safeVehicle<kImportedCarCount?safeVehicle:-1;
+    loadImportedCarCpu(carAsset);
     buildCar();
     buildWheelMesh();
     if (carVao!=0 && wheelVao!=0) {
@@ -1585,7 +1586,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
             !updateMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW)) {
             LOGE("Unable to upload selected vehicle meshes");
         }
-        if (importedCarCpuReady && importedCarVehicleId==safeVehicle)
+        if (carAsset>=0 && importedCarCpuReady && importedCarVehicleId==carAsset)
             uploadImportedCarGpu();
     }
     LOGI("Selected vehicle: %d",safeVehicle);
@@ -1611,8 +1612,9 @@ Java_com_nexus_racing_NativeRenderer_nativeSetGaragePreview(JNIEnv*,jclass,jbool
             vehicleState.z=0.0f;
             vehicleState.yaw=0.0f;
         }
-        loadImportedCarCpu(selectedVehicle);
-        if (importedCarCpuReady && importedCarVehicleId==selectedVehicle)
+        const int carAsset=selectedVehicle<kImportedCarCount?selectedVehicle:-1;
+        loadImportedCarCpu(carAsset);
+        if (carAsset>=0 && importedCarCpuReady && importedCarVehicleId==carAsset)
             uploadImportedCarGpu();
     }
 }
@@ -1623,9 +1625,11 @@ Java_com_nexus_racing_NativeRenderer_nativeSetGarageShowcaseAsset(JNIEnv*,jclass
     const int safeAsset=std::clamp(static_cast<int>(assetId),-1,kWeaponShowcaseCount-1);
     garageShowcaseAssetId=safeAsset;
     cameraReady=false;
-    const int importedAsset=safeAsset<0?selectedVehicle:kImportedCarCount+safeAsset;
+    const int importedAsset=safeAsset<0
+        ?(selectedVehicle<kImportedCarCount?selectedVehicle:-1)
+        :kImportedCarCount+safeAsset;
     loadImportedCarCpu(importedAsset);
-    if (importedCarCpuReady && importedCarVehicleId==importedAsset)
+    if (importedAsset>=0 && importedCarCpuReady && importedCarVehicleId==importedAsset)
         uploadImportedCarGpu();
     LOGI("Garage showcase asset: %d",safeAsset);
 }
