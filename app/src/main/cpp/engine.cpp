@@ -26,6 +26,7 @@
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "NEXUS", __VA_ARGS__)
 
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
@@ -170,6 +171,7 @@ void cylinderX(std::vector<Vertex>& out,Vec3 center,float radius,float width,flo
 void recreateSceneFramebuffer();
 void setMvp(const Mat4& mvp);
 void setMvpWithModel(const Mat4& mvp,const Mat4& model);
+void drawImportedMeshes(const Mat4& vp,const Mat4& baseModel,float steering);
 bool appendCityAssetInstance(std::vector<Vertex>& out,int assetId,float progress,
                              float lateral,float side,float maxWidth,float maxDepth,
                              float maxHeight,bool faceRoad);
