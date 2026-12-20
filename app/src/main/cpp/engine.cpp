@@ -21,6 +21,7 @@
 #include "gltf_asset.h"
 #include "gltf_texture.h"
 #include "player_controller.h"
+#include "traffic_signal.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
@@ -431,9 +432,19 @@ void updateCityAgents(float dt) {
     if (!cityAgentsInitialized) resetCityAgents();
     cityWalkerPhase=std::remainder(cityWalkerPhase+dt*5.0f,2.0f*kPi);
     for (CityTrafficAgent& agent:cityTraffic) {
-        agent.progress+=static_cast<float>(agent.direction)*agent.speed*dt;
-        if (agent.progress<0.0f) agent.progress+=nexus::kTrackLengthMeters;
-        if (agent.progress>=nexus::kTrackLengthMeters) agent.progress-=nexus::kTrackLengthMeters;
+        float distanceToSignal=0.0f;
+        if(agent.direction>0) {
+            const float nextSignal=(std::floor(agent.progress/126.0f)+1.0f)*126.0f;
+            distanceToSignal=nextSignal-agent.progress;
+        } else {
+            const float nextSignal=(std::ceil(agent.progress/126.0f)-1.0f)*126.0f;
+            distanceToSignal=agent.progress-nextSignal;
+        }
+        const float approachSpeed=nexus::TrafficApproachSpeed(
+            distanceToSignal,agent.direction,worldDayNightTimeSeconds,agent.speed);
+        agent.progress+=static_cast<float>(agent.direction)*approachSpeed*dt;
+        if(agent.progress<0.0f)agent.progress+=nexus::kTrackLengthMeters;
+        if(agent.progress>=nexus::kTrackLengthMeters)agent.progress-=nexus::kTrackLengthMeters;
     }
     for (CityPedestrianAgent& agent:cityPedestrians) {
         agent.progress+=static_cast<float>(agent.direction)*agent.speed*dt;

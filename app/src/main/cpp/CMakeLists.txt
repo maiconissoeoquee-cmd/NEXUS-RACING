@@ -8,7 +8,8 @@ add_library(nexus_engine SHARED
     race_session.cpp
     gltf_asset.cpp
     gltf_texture.cpp
-    player_controller.cpp)
+    player_controller.cpp
+    traffic_signal.cpp)
 target_compile_features(nexus_engine PRIVATE cxx_std_17)
 target_compile_options(nexus_engine PRIVATE -Wall -Wextra -Werror=return-type)
 

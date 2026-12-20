@@ -47,3 +47,8 @@ add_executable(player_controller_tests
 target_include_directories(player_controller_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(player_controller_tests PRIVATE -UNDEBUG)
 add_test(NAME player_controller_tests COMMAND player_controller_tests)
+
+add_executable(traffic_signal_tests traffic_signal_tests.cpp ../../app/src/main/cpp/traffic_signal.cpp)
+target_include_directories(traffic_signal_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(traffic_signal_tests PRIVATE -UNDEBUG)
+add_test(NAME traffic_signal_tests COMMAND traffic_signal_tests)
