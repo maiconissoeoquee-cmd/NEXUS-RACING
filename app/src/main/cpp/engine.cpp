@@ -4,23 +4,33 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <vector>
+
+#include "vehicle_physics.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
 
 namespace {
-constexpr float kPi = 3.1415926535f;
+constexpr float kPi = 3.14159265358979323846f;
 struct Vec3 { float x, y, z; };
 struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
 
-GLuint program = 0, vao = 0, vbo = 0;
+GLuint program = 0;
+GLuint vao = 0;
+GLuint vbo = 0;
 GLint mvpLocation = -1;
-int surfaceWidth = 1, surfaceHeight = 1;
-float steerInput = 0.f, throttleInput = 0.f, brakeInput = 0.f;
-float carX = 0.f, carZ = 0.f, carYaw = 0.f, speed = 0.f;
+int surfaceWidth = 1;
+int surfaceHeight = 1;
+int selectedMap = 0;
+int selectedVehicle = 0;
 bool cockpitCamera = false;
+bool paused = true;
+std::mutex stateMutex;
+nexus::VehicleState vehicleState;
+nexus::DriveInput driveInput;
 std::vector<Vertex> worldVertices;
 std::vector<Vertex> carVertices;
 std::chrono::steady_clock::time_point previousFrame;
@@ -34,11 +44,11 @@ Vec3 cross(Vec3 a, Vec3 b) {
 }
 Vec3 normalize(Vec3 a) {
     const float length = std::sqrt(std::max(0.000001f, dot(a,a)));
-    return scale(a, 1.f/length);
+    return scale(a, 1.0f/length);
 }
 Mat4 identity() {
     Mat4 m{};
-    m.v[0]=m.v[5]=m.v[10]=m.v[15]=1.f;
+    m.v[0]=m.v[5]=m.v[10]=m.v[15]=1.0f;
     return m;
 }
 Mat4 multiply(const Mat4& a, const Mat4& b) {
@@ -51,12 +61,12 @@ Mat4 multiply(const Mat4& a, const Mat4& b) {
 }
 Mat4 perspective(float fovRadians, float aspect, float nearPlane, float farPlane) {
     Mat4 m{};
-    const float f = 1.f/std::tan(fovRadians*0.5f);
+    const float f = 1.0f/std::tan(fovRadians*0.5f);
     m.v[0]=f/std::max(0.1f,aspect);
     m.v[5]=f;
     m.v[10]=(farPlane+nearPlane)/(nearPlane-farPlane);
-    m.v[11]=-1.f;
-    m.v[14]=(2.f*farPlane*nearPlane)/(nearPlane-farPlane);
+    m.v[11]=-1.0f;
+    m.v[14]=(2.0f*farPlane*nearPlane)/(nearPlane-farPlane);
     return m;
 }
 Mat4 lookAt(Vec3 eye, Vec3 target, Vec3 up) {
@@ -72,14 +82,20 @@ Mat4 lookAt(Vec3 eye, Vec3 target, Vec3 up) {
     m.v[14]=dot(forward,eye);
     return m;
 }
-Mat4 carModelMatrix() {
+Vec3 forwardVector(float yaw) { return {std::sin(yaw),0.0f,-std::cos(yaw)}; }
+Vec3 rightVector(float yaw) { return {std::cos(yaw),0.0f,std::sin(yaw)}; }
+Mat4 carModelMatrix(const nexus::VehicleState& state) {
     Mat4 m=identity();
-    const float c=std::cos(carYaw), s=std::sin(carYaw);
-    m.v[0]=c; m.v[2]=s; m.v[8]=-s; m.v[10]=c;
-    m.v[12]=carX; m.v[13]=0.f; m.v[14]=carZ;
+    const float c=std::cos(state.yaw), s=std::sin(state.yaw);
+    float width=1.0f, height=1.0f, length=1.0f;
+    if (selectedVehicle == 1) { width=0.98f; height=0.91f; length=1.08f; }
+    if (selectedVehicle == 2) { width=1.04f; height=0.96f; length=1.02f; }
+    m.v[0]=c*width; m.v[2]=s*width;
+    m.v[5]=height;
+    m.v[8]=-s*length; m.v[10]=c*length;
+    m.v[12]=state.x; m.v[13]=0.0f; m.v[14]=state.z;
     return m;
 }
-Vec3 carForward() { return {std::sin(carYaw),0.f,-std::cos(carYaw)}; }
 
 void triangle(std::vector<Vertex>& out, Vec3 a, Vec3 b, Vec3 c,
               float r, float g, float blue) {
@@ -94,7 +110,7 @@ void quad(std::vector<Vertex>& out, Vec3 a, Vec3 b, Vec3 c, Vec3 d,
 }
 void box(std::vector<Vertex>& out, Vec3 center, Vec3 size,
          float r, float g, float blue) {
-    const float x=size.x*.5f, y=size.y*.5f, z=size.z*.5f;
+    const float x=size.x*0.5f, y=size.y*0.5f, z=size.z*0.5f;
     const Vec3 p[8] = {
         {center.x-x,center.y-y,center.z-z},{center.x+x,center.y-y,center.z-z},
         {center.x+x,center.y+y,center.z-z},{center.x-x,center.y+y,center.z-z},
@@ -108,72 +124,149 @@ void box(std::vector<Vertex>& out, Vec3 center, Vec3 size,
     quad(out,p[3],p[2],p[6],p[7],r,g,blue);
     quad(out,p[4],p[5],p[1],p[0],r,g,blue);
 }
-void cylinderX(std::vector<Vertex>& out, Vec3 center, float radius, float width,
-               float r, float g, float blue) {
-    constexpr int segments=16;
-    for (int i=0;i<segments;++i) {
-        const float a0=2.f*kPi*i/segments, a1=2.f*kPi*(i+1)/segments;
-        const float y0=std::cos(a0)*radius, z0=std::sin(a0)*radius;
-        const float y1=std::cos(a1)*radius, z1=std::sin(a1)*radius;
-        Vec3 l0{center.x-width*.5f,center.y+y0,center.z+z0};
-        Vec3 l1{center.x-width*.5f,center.y+y1,center.z+z1};
-        Vec3 r0{center.x+width*.5f,center.y+y0,center.z+z0};
-        Vec3 r1{center.x+width*.5f,center.y+y1,center.z+z1};
-        quad(out,l0,r0,r1,l1,r,g,blue);
-        triangle(out,{center.x-width*.5f,center.y,center.z},l1,l0,r*.75f,g*.75f,blue*.75f);
-        triangle(out,{center.x+width*.5f,center.y,center.z},r0,r1,r,g,blue);
+void pyramid(std::vector<Vertex>& out, Vec3 center, float width, float height,
+             float depth, float r, float g, float blue) {
+    const Vec3 a{center.x-width*0.5f,center.y,center.z-depth*0.5f};
+    const Vec3 b{center.x+width*0.5f,center.y,center.z-depth*0.5f};
+    const Vec3 c{center.x+width*0.5f,center.y,center.z+depth*0.5f};
+    const Vec3 d{center.x-width*0.5f,center.y,center.z+depth*0.5f};
+    const Vec3 top{center.x,center.y+height,center.z};
+    quad(out,a,d,c,b,r*0.75f,g*0.75f,blue*0.75f);
+    triangle(out,a,b,top,r,g,blue);
+    triangle(out,b,c,top,r*0.9f,g*0.9f,blue*0.9f);
+    triangle(out,c,d,top,r*0.8f,g*0.8f,blue*0.8f);
+    triangle(out,d,a,top,r*0.95f,g*0.95f,blue*0.95f);
+}
+void palmTree(std::vector<Vertex>& out, float x, float z, float size) {
+    box(out,{x,size*2.0f,z},{0.38f,size*4.0f,0.38f},0.35f,0.22f,0.10f);
+    const float crownY=size*4.0f;
+    for (int i=0;i<7;++i) {
+        const float angle=(2.0f*kPi*static_cast<float>(i))/7.0f;
+        const float dx=std::cos(angle), dz=std::sin(angle);
+        Vec3 root{x,crownY,z};
+        Vec3 tip{x+dx*size*2.2f,crownY-size*0.25f,z+dz*size*2.2f};
+        Vec3 side{x-dz*size*0.45f,crownY-size*0.15f,z+dx*size*0.45f};
+        Vec3 side2{x+dz*size*0.45f,crownY-size*0.15f,z-dx*size*0.45f};
+        triangle(out,root,side,tip,0.08f,0.34f,0.16f);
+        triangle(out,root,tip,side2,0.10f,0.42f,0.19f);
+    }
+}
+
+void buildCity(std::vector<Vertex>& out) {
+    for (int i=0;i<44;++i) {
+        const float z=-38.0f-static_cast<float>(i)*31.0f;
+        const float h=12.0f+static_cast<float>((i*7)%6)*5.0f;
+        const float w=8.0f+static_cast<float>(i%4)*2.5f;
+        const float offset=24.0f+static_cast<float>(i%5)*5.0f;
+        const float shade=0.18f+static_cast<float>(i%4)*0.035f;
+        box(out,{-offset,h*0.5f,z},{w,h,15.0f},shade,shade+0.025f,shade+0.055f);
+        box(out,{offset,h*0.5f,z-10.0f},{w,h+3.0f,15.0f},shade+0.035f,shade+0.02f,shade);
+        for (int floor=1;floor<4;++floor) {
+            const float windowY=1.2f+static_cast<float>(floor)*3.0f;
+            box(out,{-offset+w*0.5f+0.015f,windowY,z},{0.03f,1.05f,1.6f},0.22f,0.43f,0.58f);
+            box(out,{offset-w*0.5f-0.015f,windowY,z-10.0f},{0.03f,1.05f,1.6f},0.25f,0.48f,0.62f);
+        }
+    }
+}
+void buildCoast(std::vector<Vertex>& out) {
+    quad(out,{-260.0f,-0.14f,-1450.0f},{-13.0f,-0.14f,-1450.0f},
+         {-13.0f,-0.14f,160.0f},{-260.0f,-0.14f,160.0f},0.04f,0.30f,0.48f);
+    quad(out,{-13.0f,-0.13f,-1450.0f},{-9.0f,-0.13f,-1450.0f},
+         {-9.0f,-0.13f,160.0f},{-13.0f,-0.13f,160.0f},0.78f,0.67f,0.43f);
+    for (int i=0;i<28;++i) {
+        const float z=-30.0f-static_cast<float>(i)*49.0f;
+        palmTree(out,-18.0f-static_cast<float>(i%3)*4.0f,z,1.4f);
+        box(out,{25.0f,5.0f,z},{7.0f,10.0f,12.0f},0.36f,0.38f,0.39f);
+    }
+    // Low headland silhouettes across the sea.
+    for (int i=0;i<8;++i) {
+        pyramid(out,{-145.0f,0.0f,-120.0f-static_cast<float>(i)*170.0f},
+                95.0f,38.0f,150.0f,0.16f,0.27f,0.22f);
+    }
+}
+void buildMountains(std::vector<Vertex>& out) {
+    for (int i=0;i<16;++i) {
+        const float z=-45.0f-static_cast<float>(i)*88.0f;
+        pyramid(out,{-46.0f,0.0f,z},80.0f,46.0f+static_cast<float>(i%4)*13.0f,
+                105.0f,0.19f,0.30f,0.22f);
+        pyramid(out,{47.0f,0.0f,z-35.0f},92.0f,58.0f+static_cast<float>(i%3)*16.0f,
+                115.0f,0.23f,0.34f,0.25f);
+    }
+    for (int i=0;i<30;++i) {
+        const float z=-30.0f-static_cast<float>(i)*44.0f;
+        box(out,{-17.0f,1.2f,z},{3.0f,2.4f,3.0f},0.22f,0.29f,0.19f);
+        box(out,{17.0f,1.1f,z-14.0f},{2.5f,2.2f,2.8f},0.24f,0.31f,0.20f);
     }
 }
 void buildWorld() {
     worldVertices.clear();
-    quad(worldVertices,{-180.f,-.18f,-1250.f},{180.f,-.18f,-1250.f},
-         {180.f,-.18f,120.f},{-180.f,-.18f,120.f},.16f,.31f,.18f);
-    quad(worldVertices,{-9.f,-.02f,-1250.f},{9.f,-.02f,-1250.f},
-         {9.f,-.02f,120.f},{-9.f,-.02f,120.f},.18f,.19f,.21f);
-    quad(worldVertices,{-11.f,-.01f,-1250.f},{-9.f,-.01f,-1250.f},
-         {-9.f,-.01f,120.f},{-11.f,-.01f,120.f},.42f,.42f,.39f);
-    quad(worldVertices,{9.f,-.01f,-1250.f},{11.f,-.01f,-1250.f},
-         {11.f,-.01f,120.f},{9.f,-.01f,120.f},.42f,.42f,.39f);
-    for (int z=-1240; z<100; z+=18) {
-        quad(worldVertices,{-.12f,.005f,(float)z},{.12f,.005f,(float)z},
-             {.12f,.005f,(float)(z+8)},{-.12f,.005f,(float)(z+8)},.92f,.86f,.62f);
+    const float groundR=selectedMap==1?0.72f:(selectedMap==2?0.18f:0.10f);
+    const float groundG=selectedMap==1?0.62f:(selectedMap==2?0.31f:0.15f);
+    const float groundB=selectedMap==1?0.40f:(selectedMap==2?0.17f:0.19f);
+    quad(worldVertices,{-300.0f,-0.20f,-1450.0f},{300.0f,-0.20f,-1450.0f},
+         {300.0f,-0.20f,180.0f},{-300.0f,-0.20f,180.0f},groundR,groundG,groundB);
+    quad(worldVertices,{-13.0f,-0.02f,-1450.0f},{13.0f,-0.02f,-1450.0f},
+         {13.0f,-0.02f,180.0f},{-13.0f,-0.02f,180.0f},0.14f,0.15f,0.17f);
+    quad(worldVertices,{-15.0f,-0.01f,-1450.0f},{-13.0f,-0.01f,-1450.0f},
+         {-13.0f,-0.01f,180.0f},{-15.0f,-0.01f,180.0f},0.57f,0.57f,0.53f);
+    quad(worldVertices,{13.0f,-0.01f,-1450.0f},{15.0f,-0.01f,-1450.0f},
+         {15.0f,-0.01f,180.0f},{13.0f,-0.01f,180.0f},0.57f,0.57f,0.53f);
+    for (int z=-1430;z<180;z+=24) {
+        quad(worldVertices,{-0.14f,0.006f,static_cast<float>(z)},
+             {0.14f,0.006f,static_cast<float>(z)},
+             {0.14f,0.006f,static_cast<float>(z+10)},
+             {-0.14f,0.006f,static_cast<float>(z+10)},0.94f,0.86f,0.62f);
     }
-    for (int i=0;i<36;++i) {
-        const float z=-24.f-i*32.f;
-        const float h=10.f+(i%5)*3.5f;
-        const float w=7.f+(i%3)*2.f;
-        const float offset=19.f+(i%4)*7.f;
-        const float shade=.24f+(i%4)*.035f;
-        box(worldVertices,{-offset,h*.5f,z},{w,h,12.f},shade,shade+.025f,shade+.05f);
-        box(worldVertices,{ offset,h*.5f,z-8.f},{w,h+2.f,12.f},shade+.04f,shade+.02f,shade);
-        for (int floor=1;floor<3;++floor) {
-            const float wy=1.4f+floor*2.5f;
-            box(worldVertices,{-offset+w*.5f+.012f,wy,z},{.025f,1.1f,1.4f},.34f,.52f,.62f);
-            box(worldVertices,{ offset-w*.5f-.012f,wy,z-8.f},{.025f,1.1f,1.4f},.34f,.52f,.62f);
-        }
+    if (selectedMap==0) buildCity(worldVertices);
+    else if (selectedMap==1) buildCoast(worldVertices);
+    else buildMountains(worldVertices);
+
+    for (int z=-1400;z<160;z+=32) {
+        box(worldVertices,{-14.9f,0.40f,static_cast<float>(z)},{0.25f,0.8f,23.0f},0.62f,0.64f,0.62f);
+        box(worldVertices,{14.9f,0.40f,static_cast<float>(z)},{0.25f,0.8f,23.0f},0.62f,0.64f,0.62f);
     }
-    // Low roadside barriers give the first track a readable, bounded driving corridor.
-    for (int z=-1180;z<100;z+=24) {
-        box(worldVertices,{-10.2f,.42f,(float)z},{.35f,.8f,18.f},.65f,.67f,.64f);
-        box(worldVertices,{ 10.2f,.42f,(float)z},{.35f,.8f,18.f},.65f,.67f,.64f);
+}
+
+void cylinderX(std::vector<Vertex>& out, Vec3 center, float radius, float width,
+               float r, float g, float blue) {
+    constexpr int segments=18;
+    for (int i=0;i<segments;++i) {
+        const float a0=2.0f*kPi*static_cast<float>(i)/segments;
+        const float a1=2.0f*kPi*static_cast<float>(i+1)/segments;
+        const float y0=std::cos(a0)*radius, z0=std::sin(a0)*radius;
+        const float y1=std::cos(a1)*radius, z1=std::sin(a1)*radius;
+        Vec3 l0{center.x-width*0.5f,center.y+y0,center.z+z0};
+        Vec3 l1{center.x-width*0.5f,center.y+y1,center.z+z1};
+        Vec3 r0{center.x+width*0.5f,center.y+y0,center.z+z0};
+        Vec3 r1{center.x+width*0.5f,center.y+y1,center.z+z1};
+        quad(out,l0,r0,r1,l1,r,g,blue);
+        triangle(out,{center.x-width*0.5f,center.y,center.z},l1,l0,r*0.72f,g*0.72f,blue*0.72f);
+        triangle(out,{center.x+width*0.5f,center.y,center.z},r0,r1,r,g,blue);
     }
 }
 void buildCar() {
     carVertices.clear();
-    // A low-poly 3D vehicle blockout with separate hood, cabin, glass, bumpers and wheels.
-    box(carVertices,{0.f,.62f,0.f},{2.05f,.48f,4.35f},.72f,.055f,.035f);
-    box(carVertices,{0.f,.88f,-1.22f},{2.f,.32f,1.72f},.82f,.075f,.04f);
-    box(carVertices,{0.f,1.12f,.35f},{1.72f,.78f,2.05f},.68f,.045f,.03f);
-    box(carVertices,{0.f,1.48f,-.34f},{1.57f,.32f,.08f},.18f,.34f,.42f);
-    box(carVertices,{0.f,1.48f,1.05f},{1.48f,.3f,.08f},.16f,.29f,.36f);
-    box(carVertices,{0.f,.46f,-2.19f},{2.08f,.18f,.16f},.12f,.12f,.13f);
-    box(carVertices,{0.f,.46f,2.19f},{2.08f,.18f,.16f},.12f,.12f,.13f);
-    box(carVertices,{-.72f,.88f,-2.08f},{.32f,.12f,.05f},1.f,.86f,.56f);
-    box(carVertices,{ .72f,.88f,-2.08f},{.32f,.12f,.05f},1.f,.86f,.56f);
-    for (float x : {-1.02f,1.02f}) {
-        for (float z : {-1.38f,1.38f}) {
-            cylinderX(carVertices,{x,.43f,z},.42f,.25f,.055f,.06f,.065f);
-            cylinderX(carVertices,{x*1.12f,.43f,z},.19f,.035f,.58f,.59f,.6f);
+    float bodyR=0.055f, bodyG=0.065f, bodyB=0.075f;
+    if (selectedVehicle==1) { bodyR=0.68f; bodyG=0.035f; bodyB=0.045f; }
+    if (selectedVehicle==2) { bodyR=0.54f; bodyG=0.58f; bodyB=0.63f; }
+    const float wheelRadius=selectedVehicle==1?0.39f:0.43f;
+    box(carVertices,{0.0f,0.60f,0.0f},{2.12f,0.48f,4.5f},bodyR,bodyG,bodyB);
+    box(carVertices,{0.0f,0.88f,-1.25f},{2.02f,0.32f,1.75f},bodyR*1.08f,bodyG*1.08f,bodyB*1.08f);
+    box(carVertices,{0.0f,1.13f,0.38f},{1.76f,0.76f,2.08f},bodyR*0.92f,bodyG*0.92f,bodyB*0.92f);
+    box(carVertices,{0.0f,1.49f,-0.28f},{1.58f,0.30f,0.08f},0.14f,0.30f,0.37f);
+    box(carVertices,{0.0f,1.49f,1.04f},{1.54f,0.28f,0.08f},0.13f,0.27f,0.34f);
+    box(carVertices,{-0.80f,1.12f,0.36f},{0.04f,0.52f,1.78f},bodyR*0.75f,bodyG*0.75f,bodyB*0.75f);
+    box(carVertices,{0.80f,1.12f,0.36f},{0.04f,0.52f,1.78f},bodyR*0.75f,bodyG*0.75f,bodyB*0.75f);
+    box(carVertices,{0.0f,0.44f,-2.27f},{2.10f,0.17f,0.17f},0.12f,0.12f,0.13f);
+    box(carVertices,{0.0f,0.44f,2.27f},{2.10f,0.17f,0.17f},0.10f,0.10f,0.11f);
+    box(carVertices,{-0.72f,0.88f,-2.12f},{0.34f,0.13f,0.05f},1.0f,0.83f,0.48f);
+    box(carVertices,{0.72f,0.88f,-2.12f},{0.34f,0.13f,0.05f},1.0f,0.83f,0.48f);
+    box(carVertices,{-0.72f,0.85f,2.16f},{0.35f,0.14f,0.05f},0.95f,0.025f,0.025f);
+    box(carVertices,{0.72f,0.85f,2.16f},{0.35f,0.14f,0.05f},0.95f,0.025f,0.025f);
+    for (float x : {-1.06f,1.06f}) {
+        for (float z : {-1.42f,1.42f}) {
+            cylinderX(carVertices,{x,0.43f,z},wheelRadius,0.25f,0.045f,0.05f,0.055f);
+            cylinderX(carVertices,{x*1.12f,0.43f,z},wheelRadius*0.46f,0.035f,0.62f,0.64f,0.67f);
         }
     }
 }
@@ -209,61 +302,71 @@ void uploadVertices(const std::vector<Vertex>& vertices, GLenum usage) {
     glBufferData(GL_ARRAY_BUFFER,vertices.size()*sizeof(Vertex),
                  vertices.empty()?nullptr:vertices.data(),usage);
 }
-void setMvp(const Mat4& mvp) {
-    glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v);
-}
-void updateVehicle(float dt) {
-    const float acceleration=throttleInput*19.f;
-    const float braking=brakeInput*34.f;
-    const float drag=1.05f+speed*.025f;
-    speed=std::clamp(speed+(acceleration-braking-drag)*dt,0.f,62.f);
-    const float steeringResponse=(.25f+speed*.035f);
-    carYaw += steerInput*steeringResponse*dt;
-    const Vec3 forward=carForward();
-    carX += forward.x*speed*dt;
-    carZ += forward.z*speed*dt;
-    if (carX < -6.1f || carX > 6.1f) {
-        carX=std::clamp(carX,-6.1f,6.1f);
-        speed*=.55f;
-        carYaw*=.82f;
-    }
-    if (carZ < -1200.f) { carZ=0.f; }
-}
-Mat4 viewProjection() {
-    const Vec3 position{carX,0.f,carZ};
-    const Vec3 forward=carForward();
+void setMvp(const Mat4& mvp) { glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v); }
+Mat4 viewProjection(const nexus::VehicleState& state) {
+    const Vec3 position{state.x,0.0f,state.z};
+    const Vec3 forward=forwardVector(state.yaw);
     Vec3 eye, target;
     if (cockpitCamera) {
-        eye=add(position,add(scale(forward,.45f),{0.f,1.24f,0.f}));
-        target=add(eye,add(scale(forward,12.f),{0.f,-.04f,0.f}));
+        eye=add(position,add(scale(forward,0.38f),{0.0f,1.30f,0.0f}));
+        target=add(eye,add(scale(forward,18.0f),{0.0f,-0.04f,0.0f}));
     } else {
-        eye=add(position,add(scale(forward,-8.f),{0.f,4.1f,0.f}));
-        target=add(position,add(scale(forward,7.f),{0.f,1.0f,0.f}));
+        eye=add(position,add(scale(forward,-8.5f),{0.0f,4.2f,0.0f}));
+        target=add(position,add(scale(forward,8.0f),{0.0f,0.9f,0.0f}));
     }
-    const Mat4 projection=perspective(66.f*kPi/180.f,
-        (float)surfaceWidth/(float)std::max(1,surfaceHeight),.1f,1600.f);
-    return multiply(projection,lookAt(eye,target,{0.f,1.f,0.f}));
+    const Mat4 projection=perspective(65.0f*kPi/180.0f,
+        static_cast<float>(surfaceWidth)/static_cast<float>(std::max(1,surfaceHeight)),
+        0.1f,1800.0f);
+    return multiply(projection,lookAt(eye,target,{0.0f,1.0f,0.0f}));
 }
-void drawWorld(const Mat4& vp) {
+void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
+    if (!state.drifting) return;
+    std::vector<Vertex> smoke;
+    const Vec3 forward=forwardVector(state.yaw);
+    const Vec3 right=rightVector(state.yaw);
+    const Vec3 rear=add(Vec3{state.x,0.02f,state.z},scale(forward,2.05f));
+    for (int i=0;i<5;++i) {
+        const float spread=static_cast<float>(i)*0.38f;
+        const Vec3 center=add(rear,add(scale(right,(i%2==0?1.0f:-1.0f)*(0.8f+spread)),
+                                       scale(forward,spread)));
+        const float size=0.35f+spread*0.30f;
+        quad(smoke,{center.x-size,center.y,center.z-size},
+             {center.x+size,center.y,center.z-size},
+             {center.x+size,center.y,center.z+size},
+             {center.x-size,center.y,center.z+size},0.52f,0.55f,0.57f);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER,vbo);
+    uploadVertices(smoke,GL_DYNAMIC_DRAW);
+    setMvp(vp);
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(smoke.size()));
+}
+void drawScene(const nexus::VehicleState& state) {
+    const Mat4 vp=viewProjection(state);
     glBindBuffer(GL_ARRAY_BUFFER,vbo);
     uploadVertices(worldVertices,GL_STATIC_DRAW);
     setMvp(vp);
-    glDrawArrays(GL_TRIANGLES,0,(GLsizei)worldVertices.size());
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(worldVertices.size()));
+
+    if (!cockpitCamera) {
+        const Mat4 carMvp=multiply(vp,carModelMatrix(state));
+        glBindBuffer(GL_ARRAY_BUFFER,vbo);
+        uploadVertices(carVertices,GL_STATIC_DRAW);
+        setMvp(carMvp);
+        glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
+    }
+    drawDriftSmoke(vp,state);
 }
-void drawCar(const Mat4& vp) {
-    buildCar();
-    const Mat4 mvp=multiply(vp,carModelMatrix());
-    glBindBuffer(GL_ARRAY_BUFFER,vbo);
-    uploadVertices(carVertices,GL_DYNAMIC_DRAW);
-    setMvp(mvp);
-    glDrawArrays(GL_TRIANGLES,0,(GLsizei)carVertices.size());
+void applyMapSky() {
+    if (selectedMap==0) glClearColor(0.025f,0.045f,0.10f,1.0f);
+    else if (selectedMap==1) glClearColor(0.78f,0.43f,0.25f,1.0f);
+    else glClearColor(0.43f,0.62f,0.78f,1.0f);
 }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
-    GLuint vertex=compileShader(GL_VERTEX_SHADER,vertexShaderSource);
-    GLuint fragment=compileShader(GL_FRAGMENT_SHADER,fragmentShaderSource);
+    const GLuint vertex=compileShader(GL_VERTEX_SHADER,vertexShaderSource);
+    const GLuint fragment=compileShader(GL_FRAGMENT_SHADER,fragmentShaderSource);
     if (!vertex || !fragment) {
         if (vertex) glDeleteShader(vertex);
         if (fragment) glDeleteShader(fragment);
@@ -291,20 +394,26 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     glGenBuffers(1,&vbo);
     glBindBuffer(GL_ARRAY_BUFFER,vbo);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),(void*)0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(0));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),(void*)(3*sizeof(float)));
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(3*sizeof(float)));
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
-    glClearColor(.48f,.69f,.86f,1.f);
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        vehicleState=nexus::VehicleState{};
+        driveInput=nexus::DriveInput{};
+    }
     buildWorld();
+    buildCar();
+    applyMapSky();
     previousFrame=std::chrono::steady_clock::now();
-    LOGI("NEXUS 3D renderer initialized: perspective camera and vehicle blockout");
+    LOGI("NEXUS Racing 3D scene initialized");
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeResize(JNIEnv*,jclass,jint w,jint h) {
-    surfaceWidth=std::max(1,(int)w);
-    surfaceHeight=std::max(1,(int)h);
+    surfaceWidth=std::max(1,static_cast<int>(w));
+    surfaceHeight=std::max(1,static_cast<int>(h));
     glViewport(0,0,surfaceWidth,surfaceHeight);
 }
 extern "C" JNIEXPORT void JNICALL
@@ -313,14 +422,36 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     const auto now=std::chrono::steady_clock::now();
     float dt=std::chrono::duration<float>(now-previousFrame).count();
     previousFrame=now;
-    dt=std::clamp(dt,0.f,.05f);
-    updateVehicle(dt);
+    dt=std::clamp(dt,0.0f,0.05f);
+    nexus::VehicleState stateSnapshot;
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        if (!paused) {
+            nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt);
+            // Wide but finite road shoulders prevent the car from escaping the playable test region.
+            if (vehicleState.x < -11.2f || vehicleState.x > 11.2f) {
+                vehicleState.x=std::clamp(vehicleState.x,-11.2f,11.2f);
+                vehicleState.speed*=0.72f;
+                vehicleState.lateralSpeed*=0.35f;
+            }
+            if (vehicleState.z < -1380.0f) vehicleState.z=90.0f;
+        }
+        stateSnapshot=vehicleState;
+    }
+    applyMapSky();
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glUseProgram(program);
     glBindVertexArray(vao);
-    const Mat4 vp=viewProjection();
-    drawWorld(vp);
-    drawCar(vp);
+    drawScene(stateSnapshot);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetInput(JNIEnv*,jclass,jfloat steering,
+                                                    jfloat throttle,jfloat brake,jfloat handbrake) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    driveInput.steering=std::clamp(steering,-1.0f,1.0f);
+    driveInput.throttle=std::clamp(throttle,0.0f,1.0f);
+    driveInput.brake=std::clamp(brake,0.0f,1.0f);
+    driveInput.handbrake=std::clamp(handbrake,0.0f,1.0f);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeToggleCamera(JNIEnv*,jclass) {
@@ -328,9 +459,44 @@ Java_com_nexus_racing_NativeRenderer_nativeToggleCamera(JNIEnv*,jclass) {
     LOGI("Camera mode: %s",cockpitCamera?"cockpit":"chase");
 }
 extern "C" JNIEXPORT void JNICALL
-Java_com_nexus_racing_GameSurface_nativeSetInput(JNIEnv*,jclass,jfloat steering,
-                                                 jfloat throttle,jfloat brake) {
-    steerInput=std::clamp(steering,-1.f,1.f);
-    throttleInput=std::clamp(throttle,0.f,1.f);
-    brakeInput=std::clamp(brake,0.f,1.f);
+Java_com_nexus_racing_NativeRenderer_nativeSelectMap(JNIEnv*,jclass,jint mapId) {
+    selectedMap=std::clamp(static_cast<int>(mapId),0,2);
+    buildWorld();
+    applyMapSky();
+    std::lock_guard<std::mutex> lock(stateMutex);
+    vehicleState.x=0.0f; vehicleState.z=0.0f; vehicleState.yaw=0.0f;
+    vehicleState.speed=0.0f; vehicleState.lateralSpeed=0.0f;
+    vehicleState.yawRate=0.0f; vehicleState.drifting=false; vehicleState.driftAngle=0.0f;
+    LOGI("Selected region: %d",selectedMap);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint vehicleId) {
+    selectedVehicle=std::clamp(static_cast<int>(vehicleId),0,2);
+    buildCar();
+    std::lock_guard<std::mutex> lock(stateMutex);
+    vehicleState.speed=0.0f; vehicleState.lateralSpeed=0.0f;
+    vehicleState.yawRate=0.0f; vehicleState.drifting=false;
+    vehicleState.driftAngle=0.0f;
+    LOGI("Selected vehicle: %d",selectedVehicle);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetPaused(JNIEnv*,jclass,jboolean value) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    paused=value==JNI_TRUE;
+    driveInput=nexus::DriveInput{};
+}
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
+    float values[5]{};
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        values[0]=vehicleState.speed*3.6f;
+        values[1]=vehicleState.driftAngle;
+        values[2]=static_cast<float>(vehicleState.gear);
+        values[3]=vehicleState.drifting?1.0f:0.0f;
+        values[4]=vehicleState.lateralSpeed;
+    }
+    jfloatArray result=env->NewFloatArray(5);
+    if (result) env->SetFloatArrayRegion(result,0,5,values);
+    return result;
 }

@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView;
 
 final class GameSurface extends GLSurfaceView {
     private final NativeRenderer renderer;
+
     GameSurface(Context context) {
         super(context);
         setEGLContextClientVersion(3);
@@ -13,10 +14,28 @@ final class GameSurface extends GLSurfaceView {
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         setPreserveEGLContextOnPause(true);
     }
-    void setInput(float steer, float throttle, float brake) {
-        queueEvent(() -> nativeSetInput(steer, throttle, brake));
-    }
-    void toggleCamera() { queueEvent(NativeRenderer::nativeToggleCamera); }
 
-    private static native void nativeSetInput(float steer, float throttle, float brake);
+    void setInput(float steer, float throttle, float brake, float handbrake) {
+        queueEvent(() -> NativeRenderer.nativeSetInput(steer, throttle, brake, handbrake));
+    }
+
+    void toggleCamera() {
+        queueEvent(NativeRenderer::nativeToggleCamera);
+    }
+
+    void selectMap(int mapId) {
+        queueEvent(() -> NativeRenderer.nativeSelectMap(mapId));
+    }
+
+    void selectVehicle(int vehicleId) {
+        queueEvent(() -> NativeRenderer.nativeSelectVehicle(vehicleId));
+    }
+
+    void setGamePaused(boolean paused) {
+        queueEvent(() -> NativeRenderer.nativeSetPaused(paused));
+    }
+
+    float[] getTelemetry() {
+        return NativeRenderer.nativeGetTelemetry();
+    }
 }

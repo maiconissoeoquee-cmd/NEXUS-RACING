@@ -1,12 +1,5 @@
 # Asset credits
 
-## Verified archive licenses
+No third-party art, vehicle models, textures, fonts, or audio are bundled in the current playable slice. The 3D vehicles, buildings, coast, mountains, and region previews are procedural blockout geometry created for this project.
 
-- Downtown City MegaKit (Standard) — Quaternius; CC0 1.0 Universal. The supplied archive contains a partial/free model set. Source: https://quaternius.com
-- City Kit Roads 1.1 — Kenney; CC0. Source: https://kenney.nl
-
-These archives were inspected but are not yet imported into the runtime scene. Their assets must be converted, optimized, and tested before inclusion.
-
-## Pending verification
-
-The supplied GLB vehicle and accessory models and the EXR environment texture do not include license/source information in the inspected files. Do not redistribute them in a public APK until their rights and attribution requirements are confirmed.
+Before importing external assets, record the original source URL, author, exact license, license text/notice file, and any required attribution. Do not redistribute assets whose rights cannot be verified.

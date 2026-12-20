@@ -1,0 +1,527 @@
+package com.nexus.racing;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.view.MotionEvent;
+import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
+
+final class NexusOverlay extends View {
+    interface Listener {
+        void onInput(float steering, float throttle, float brake, float handbrake);
+        void onMapSelected(int mapId);
+        void onVehicleSelected(int vehicleId);
+        void onCameraToggle();
+        void onPauseChanged(boolean paused);
+        void onExitRequested();
+    }
+
+    private static final int HOME = 0;
+    private static final int MAPS = 1;
+    private static final int GARAGE = 2;
+    private static final int DRIVE = 3;
+    private static final int PAUSE = 4;
+
+    private static final String[] MAP_NAMES = {
+        "CIDADE NEON", "COSTA DOURADA", "SERRA VELOZ"
+    };
+    private static final String[] MAP_SUBTITLES = {
+        "Avenida urbana • noite e luzes", "Orla tropical • pôr do sol", "Rodovia de altitude • curvas"
+    };
+    private static final String[] CAR_NAMES = {
+        "NEXUS M5", "NEXUS GT-R", "NEXUS CLASSIC"
+    };
+    private static final String[] CAR_SPECS = {
+        "SEDAN ESPORTIVO  •  TRAÇÃO TRASEIRA", "COUPÉ PERFORMANCE  •  ALTA VELOCIDADE",
+        "STREET MUSCLE  •  TORQUE ELEVADO"
+    };
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Listener listener;
+    private int screen = HOME;
+    private int selectedMap = 0;
+    private int selectedVehicle = 0;
+    private float speedKmh = 0.0f;
+    private float driftAngle = 0.0f;
+    private float gear = 1.0f;
+    private boolean drifting = false;
+    private boolean telemetryEnabled = true;
+
+    private final Runnable telemetryTick = new Runnable() {
+        @Override public void run() {
+            if (!telemetryEnabled) return;
+            float[] values = null;
+            try {
+                values = NativeRenderer.nativeGetTelemetry();
+            } catch (UnsatisfiedLinkError ignored) {
+                // The GL surface may still be starting during the first UI frame.
+            }
+            if (values != null && values.length >= 4) {
+                speedKmh = Math.max(0.0f, values[0]);
+                driftAngle = values[1];
+                gear = values[2];
+                drifting = values[3] > 0.5f;
+            }
+            if (screen == DRIVE) invalidate();
+            handler.postDelayed(this, 100L);
+        }
+    };
+
+    NexusOverlay(Context context, Listener listener) {
+        super(context);
+        this.listener = listener;
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        handler.post(telemetryTick);
+    }
+
+    void dispose() {
+        telemetryEnabled = false;
+        handler.removeCallbacks(telemetryTick);
+        releaseControls();
+    }
+
+    void showHome() {
+        screen = HOME;
+        releaseControls();
+        invalidate();
+    }
+
+    private float w() { return getWidth(); }
+    private float h() { return getHeight(); }
+    private float unit() { return Math.max(0.75f, Math.min(w() / 1000.0f, h() / 560.0f)); }
+
+    private void fill(Paint p, int color) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(color);
+        p.setStrokeWidth(1.0f);
+    }
+
+    private void stroke(Paint p, int color, float width) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(color);
+        p.setStrokeWidth(width);
+    }
+
+    private void text(Canvas c, String value, float x, float y, float size,
+                      int color, boolean bold, Paint.Align align) {
+        fill(paint, color);
+        paint.setTextSize(size * unit());
+        paint.setTextAlign(align);
+        paint.setTypeface(bold ? Typeface.create("sans-serif", Typeface.BOLD)
+                               : Typeface.create("sans-serif", Typeface.NORMAL));
+        c.drawText(value, x, y, paint);
+    }
+
+    private void panel(Canvas c, RectF rect, int color, float radius) {
+        fill(paint, color);
+        c.drawRoundRect(rect, radius * unit(), radius * unit(), paint);
+        stroke(paint, 0x667A91A9, 1.2f * unit());
+        c.drawRoundRect(rect, radius * unit(), radius * unit(), paint);
+    }
+
+    private void button(Canvas c, RectF rect, String label, boolean primary) {
+        int color = primary ? 0xFFB51F2B : 0xDD111923;
+        fill(paint, color);
+        c.drawRoundRect(rect, 14.0f * unit(), 14.0f * unit(), paint);
+        stroke(paint, primary ? 0xFFFF6570 : 0x887F94A8, 1.4f * unit());
+        c.drawRoundRect(rect, 14.0f * unit(), 14.0f * unit(), paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        paint.setTextSize(15.5f * unit());
+        fill(paint, Color.WHITE);
+        c.drawText(label, rect.centerX(), rect.centerY() + 5.5f * unit(), paint);
+    }
+
+    private RectF homeDriveRect() { return new RectF(w()*0.075f,h()*0.56f,w()*0.34f,h()*0.66f); }
+    private RectF homeMapRect() { return new RectF(w()*0.075f,h()*0.69f,w()*0.34f,h()*0.78f); }
+    private RectF homeGarageRect() { return new RectF(w()*0.075f,h()*0.81f,w()*0.34f,h()*0.90f); }
+    private RectF mapCard(int index) {
+        float left = w()*(0.065f + index*0.295f);
+        return new RectF(left,h()*0.31f,left+w()*0.27f,h()*0.75f);
+    }
+    private RectF mapConfirmRect() { return new RectF(w()*0.69f,h()*0.83f,w()*0.93f,h()*0.93f); }
+    private RectF backRect() { return new RectF(w()*0.065f,h()*0.83f,w()*0.25f,h()*0.93f); }
+    private RectF carPrevRect() { return new RectF(w()*0.12f,h()*0.54f,w()*0.20f,h()*0.67f); }
+    private RectF carNextRect() { return new RectF(w()*0.80f,h()*0.54f,w()*0.88f,h()*0.67f); }
+    private RectF carConfirmRect() { return new RectF(w()*0.68f,h()*0.82f,w()*0.93f,h()*0.93f); }
+    private RectF pauseRect() { return new RectF(w()*0.91f,h()*0.055f,w()*0.975f,h()*0.15f); }
+    private RectF cameraRect() { return new RectF(w()*0.82f,h()*0.055f,w()*0.895f,h()*0.15f); }
+    private RectF resumeRect() { return new RectF(w()*0.38f,h()*0.55f,w()*0.62f,h()*0.66f); }
+    private RectF returnHomeRect() { return new RectF(w()*0.38f,h()*0.70f,w()*0.62f,h()*0.81f); }
+
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (w() <= 0.0f || h() <= 0.0f) return;
+        switch (screen) {
+            case MAPS: drawMaps(canvas); break;
+            case GARAGE: drawGarage(canvas); break;
+            case DRIVE: drawDriveHud(canvas); break;
+            case PAUSE: drawPause(canvas); break;
+            default: drawHome(canvas); break;
+        }
+    }
+
+    private void drawBrand(Canvas c, float x, float y, float size) {
+        text(c,"NEXUS",x,y,size,0xFFF0F2F4,true,Paint.Align.LEFT);
+        text(c,"RACING",x+size*2.35f*unit(),y+size*0.78f*unit(),size*0.64f,
+             0xFFFF303A,true,Paint.Align.LEFT);
+        stroke(paint,0xFFE32632,2.5f*unit());
+        c.drawLine(x,y+size*0.18f*unit(),x+size*3.1f*unit(),y+size*0.18f*unit(),paint);
+    }
+
+    private void drawHome(Canvas c) {
+        fill(paint,0xC900070F);
+        c.drawRect(0,0,w(),h(),paint);
+        drawBrand(c,w()*0.075f,h()*0.20f,44.0f);
+        text(c,"DIRIJA A SUA HISTÓRIA",w()*0.075f,h()*0.42f,23.0f,
+             0xFFE2E8EF,true,Paint.Align.LEFT);
+        text(c,"MUNDO ABERTO  •  CORRIDAS  •  DRIFT",w()*0.075f,h()*0.48f,12.0f,
+             0xFFB7C2CE,false,Paint.Align.LEFT);
+        button(c,homeDriveRect(),"JOGAR AGORA",true);
+        button(c,homeMapRect(),"ESCOLHER MAPA",false);
+        button(c,homeGarageRect(),"GARAGEM  •  " + CAR_NAMES[selectedVehicle],false);
+
+        // Stylized vector car and tachometer echo the supplied black/red racing artwork.
+        drawHeroCar(c,w()*0.68f,h()*0.58f,1.0f);
+        stroke(paint,0x88FF2836,3.0f*unit());
+        c.drawArc(new RectF(w()*0.57f,h()*0.12f,w()*0.91f,h()*0.66f),205,130,false,paint);
+        text(c,""+MAP_NAMES[selectedMap],w()*0.93f,h()*0.90f,12.0f,
+             0xFFE2E8EF,true,Paint.Align.RIGHT);
+    }
+
+    private void drawHeroCar(Canvas c, float cx, float cy, float scale) {
+        float s=unit()*scale;
+        Path body=new Path();
+        body.moveTo(cx-220*s,cy+28*s);
+        body.lineTo(cx-190*s,cy-8*s);
+        body.lineTo(cx-110*s,cy-48*s);
+        body.lineTo(cx-45*s,cy-82*s);
+        body.lineTo(cx+92*s,cy-78*s);
+        body.lineTo(cx+156*s,cy-34*s);
+        body.lineTo(cx+208*s,cy-2*s);
+        body.lineTo(cx+225*s,cy+34*s);
+        body.lineTo(cx+205*s,cy+62*s);
+        body.lineTo(cx-210*s,cy+62*s);
+        body.close();
+        fill(paint,0xFF090D12);
+        c.drawPath(body,paint);
+        stroke(paint,0xFF77818D,2.2f*s);
+        c.drawPath(body,paint);
+        Path glass=new Path();
+        glass.moveTo(cx-92*s,cy-48*s);
+        glass.lineTo(cx-36*s,cy-75*s);
+        glass.lineTo(cx+78*s,cy-72*s);
+        glass.lineTo(cx+125*s,cy-36*s);
+        glass.close();
+        fill(paint,0xFF172B3B);
+        c.drawPath(glass,paint);
+        stroke(paint,0xFF526779,1.4f*s);
+        c.drawPath(glass,paint);
+        for (int side=-1;side<=1;side+=2) {
+            fill(paint,0xFF050609);
+            c.drawCircle(cx+side*142*s,cy+56*s,39*s,paint);
+            stroke(paint,0xFF75818C,4*s);
+            c.drawCircle(cx+side*142*s,cy+56*s,23*s,paint);
+        }
+        stroke(paint,0xFFFF313A,5*s);
+        c.drawLine(cx+125*s,cy+18*s,cx+203*s,cy+18*s,paint);
+    }
+
+    private void drawMaps(Canvas c) {
+        fill(paint,0xE600070F);
+        c.drawRect(0,0,w(),h(),paint);
+        drawBrand(c,w()*0.065f,h()*0.16f,31.0f);
+        text(c,"ESCOLHA A SUA REGIÃO",w()*0.065f,h()*0.255f,18.0f,
+             0xFFF0F3F7,true,Paint.Align.LEFT);
+        for (int i=0;i<3;i++) {
+            RectF rect=mapCard(i);
+            panel(c,rect,selectedMap==i?0xEE202B39:0xDD101923,15.0f);
+            stroke(paint,selectedMap==i?0xFFFF3542:0x557F91A4,selectedMap==i?3.0f*unit():1.2f*unit());
+            c.drawRoundRect(rect,15*unit(),15*unit(),paint);
+            drawMapThumbnail(c,rect,i);
+            text(c,MAP_NAMES[i],rect.left+18*unit(),rect.bottom-54*unit(),14.5f,
+                 0xFFF5F7FA,true,Paint.Align.LEFT);
+            text(c,MAP_SUBTITLES[i],rect.left+18*unit(),rect.bottom-28*unit(),9.6f,
+                 0xFFBAC6D1,false,Paint.Align.LEFT);
+        }
+        button(c,backRect(),"VOLTAR",false);
+        button(c,mapConfirmRect(),"CONFIRMAR MAPA",true);
+    }
+
+    private void drawMapThumbnail(Canvas c, RectF r, int map) {
+        RectF image=new RectF(r.left+2*unit(),r.top+2*unit(),r.right-2*unit(),r.top+r.height()*0.64f);
+        int sky=map==0?0xFF09182C:(map==1?0xFFFFA56C:0xFF8EADBD);
+        fill(paint,sky);
+        c.drawRoundRect(image,12*unit(),12*unit(),paint);
+        if (map==0) {
+            for (int i=0;i<9;i++) {
+                float bw=image.width()*(0.045f+(i%3)*0.012f);
+                float x=image.left+image.width()*(0.04f+i*0.105f);
+                float bh=image.height()*(0.25f+(i%4)*0.13f);
+                fill(paint,0xFF172A42);
+                c.drawRect(x,image.bottom-bh,x+bw,image.bottom,paint);
+                fill(paint,0xFFFF3442);
+                c.drawRect(x+bw*0.25f,image.bottom-bh*0.7f,x+bw*0.40f,image.bottom-bh*0.55f,paint);
+            }
+        } else if (map==1) {
+            fill(paint,0xFF28788D);
+            c.drawRect(image.left,image.top+image.height()*0.58f,image.right,image.bottom,paint);
+            fill(paint,0xFFE6BE83);
+            c.drawRect(image.left,image.top+image.height()*0.52f,image.right,image.top+image.height()*0.62f,paint);
+            for (int i=0;i<5;i++) {
+                float x=image.left+image.width()*(0.1f+i*0.19f);
+                stroke(paint,0xFF193E32,2.5f*unit());
+                c.drawLine(x,image.top+image.height()*0.42f,x,image.top+image.height()*0.20f,paint);
+            }
+        } else {
+            fill(paint,0xFF47634C);
+            Path mountain=new Path();
+            mountain.moveTo(image.left,image.bottom);
+            mountain.lineTo(image.left+image.width()*0.27f,image.top+image.height()*0.18f);
+            mountain.lineTo(image.left+image.width()*0.53f,image.bottom);
+            mountain.lineTo(image.left+image.width()*0.74f,image.top+image.height()*0.08f);
+            mountain.lineTo(image.right,image.bottom);
+            mountain.close();
+            c.drawPath(mountain,paint);
+        }
+        stroke(paint,0xFFFF3B46,3.5f*unit());
+        c.drawLine(image.centerX(),image.bottom,image.centerX(),image.top+image.height()*0.56f,paint);
+    }
+
+    private void drawGarage(Canvas c) {
+        fill(paint,0xE600070F);
+        c.drawRect(0,0,w(),h(),paint);
+        drawBrand(c,w()*0.065f,h()*0.16f,31.0f);
+        text(c,"GARAGEM NEXUS",w()*0.065f,h()*0.255f,18.0f,
+             0xFFF1F3F5,true,Paint.Align.LEFT);
+        RectF vehiclePanel=new RectF(w()*0.22f,h()*0.32f,w()*0.78f,h()*0.77f);
+        panel(c,vehiclePanel,0xE91A2430,18.0f);
+        drawHeroCar(c,w()*0.50f,h()*0.56f,0.82f);
+        text(c,CAR_NAMES[selectedVehicle],w()*0.50f,h()*0.72f,22.0f,
+             0xFFF4F6F8,true,Paint.Align.CENTER);
+        text(c,CAR_SPECS[selectedVehicle],w()*0.50f,h()*0.765f,10.5f,
+             0xFFAFBBC7,false,Paint.Align.CENTER);
+        button(c,carPrevRect(),"‹",false);
+        button(c,carNextRect(),"›",false);
+        button(c,backRect(),"VOLTAR",false);
+        button(c,carConfirmRect(),"USAR ESTE CARRO",true);
+        for (int i=0;i<3;i++) {
+            float x=w()*(0.44f+i*0.06f);
+            fill(paint,new int[]{0xFF080A0D,0xFFC91E2B,0xFFB8C1CB}[i]);
+            c.drawCircle(x,h()*0.80f,7.0f*unit(),paint);
+        }
+    }
+
+    private void drawDriveHud(Canvas c) {
+        // Thin translucent bars keep the driving view visible.
+        panel(c,new RectF(w()*0.025f,h()*0.035f,w()*0.32f,h()*0.16f),0xAA090F18,12.0f);
+        text(c,"NEXUS RACING",w()*0.045f,h()*0.09f,13.0f,0xFFF5F6F7,true,Paint.Align.LEFT);
+        text(c,MAP_NAMES[selectedMap]+"  /  "+CAR_NAMES[selectedVehicle],w()*0.045f,h()*0.135f,
+             9.0f,0xFFC2CDD8,false,Paint.Align.LEFT);
+        button(c,cameraRect(),"CÂMERA",false);
+        button(c,pauseRect(),"Ⅱ",false);
+        drawMiniMap(c);
+        drawSpeedometer(c);
+        drawControl(c,w()*0.105f,h()*0.83f,44.0f,"◀",false);
+        drawControl(c,w()*0.205f,h()*0.83f,44.0f,"▶",false);
+        drawControl(c,w()*0.68f,h()*0.86f,38.0f,"DRIFT",false);
+        drawControl(c,w()*0.79f,h()*0.74f,42.0f,"FREIO",false);
+        drawControl(c,w()*0.91f,h()*0.74f,49.0f,"ACEL.",true);
+        if (drifting) {
+            RectF driftRect=new RectF(w()*0.66f,h()*0.18f,w()*0.88f,h()*0.30f);
+            panel(c,driftRect,0xD8A91620,9.0f);
+            text(c,"DRIFT",driftRect.centerX(),driftRect.top+23*unit(),12.5f,
+                 Color.WHITE,true,Paint.Align.CENTER);
+            text(c,String.format(java.util.Locale.US,"%.0f°",Math.abs(driftAngle)),
+                 driftRect.centerX(),driftRect.bottom-10*unit(),15.0f,0xFFFFE1E3,true,Paint.Align.CENTER);
+        }
+        if (cockpitStyle) drawCockpitDashboard(c);
+    }
+
+    private boolean cockpitStyle = false;
+    private void drawCockpitDashboard(Canvas c) {
+        fill(paint,0xE500060B);
+        Path dash=new Path();
+        dash.moveTo(0,h()); dash.lineTo(0,h()*0.89f); dash.quadTo(w()*0.5f,h()*0.80f,w(),h()*0.89f);
+        dash.lineTo(w(),h()); dash.close();
+        c.drawPath(dash,paint);
+        text(c,"NEXUS",w()*0.5f,h()*0.96f,11.0f,0xFFDBE1E7,true,Paint.Align.CENTER);
+    }
+
+    private void drawMiniMap(Canvas c) {
+        RectF r=new RectF(w()*0.035f,h()*0.20f,w()*0.17f,h()*0.43f);
+        panel(c,r,0xB809111B,10.0f);
+        stroke(paint,0xFF77899B,5.0f*unit());
+        Path road=new Path();
+        road.moveTo(r.centerX(),r.bottom-12*unit());
+        road.cubicTo(r.left+10*unit(),r.centerY(),r.right-10*unit(),r.centerY(),r.centerX(),r.top+12*unit());
+        c.drawPath(road,paint);
+        fill(paint,0xFFFF3542);
+        c.drawCircle(r.centerX(),r.centerY(),5.0f*unit(),paint);
+        text(c,"MAPA",r.centerX(),r.bottom+15*unit(),8.0f,0xFFE5EAF0,true,Paint.Align.CENTER);
+    }
+
+    private void drawSpeedometer(Canvas c) {
+        float cx=w()*0.86f, cy=h()*0.42f, radius=h()*0.135f;
+        RectF dial=new RectF(cx-radius,cy-radius,cx+radius,cy+radius);
+        fill(paint,0xD9081019);
+        c.drawCircle(cx,cy,radius+8*unit(),paint);
+        stroke(paint,0xFF728294,4.0f*unit());
+        c.drawArc(dial,135.0f,270.0f,false,paint);
+        stroke(paint,0xFFE22A38,5.0f*unit());
+        c.drawArc(dial,135.0f,Math.min(270.0f,speedKmh/280.0f*270.0f),false,paint);
+        for (int i=0;i<=6;i++) {
+            double angle=Math.toRadians(135.0+i*45.0);
+            float x1=cx+(float)Math.cos(angle)*(radius-3*unit());
+            float y1=cy+(float)Math.sin(angle)*(radius-3*unit());
+            float x2=cx+(float)Math.cos(angle)*(radius-13*unit());
+            float y2=cy+(float)Math.sin(angle)*(radius-13*unit());
+            stroke(paint,0xFFDCE3EA,1.6f*unit());
+            c.drawLine(x1,y1,x2,y2,paint);
+        }
+        float speedFraction=Math.min(1.0f,speedKmh/280.0f);
+        double needleAngle=Math.toRadians(135.0+270.0*speedFraction);
+        stroke(paint,0xFFFF3542,3.0f*unit());
+        c.drawLine(cx,cy,cx+(float)Math.cos(needleAngle)*(radius-18*unit()),
+                   cy+(float)Math.sin(needleAngle)*(radius-18*unit()),paint);
+        fill(paint,0xFFFF3542);
+        c.drawCircle(cx,cy,5.0f*unit(),paint);
+        text(c,String.format(java.util.Locale.US,"%.0f",speedKmh),cx,cy+13*unit(),25.0f,
+             0xFFF7F8FA,true,Paint.Align.CENTER);
+        text(c,"KM/H",cx,cy+29*unit(),8.5f,0xFFACB8C5,true,Paint.Align.CENTER);
+        text(c,"G"+(int)gear,cx,cy+radius+23*unit(),11.0f,0xFFFF505A,true,Paint.Align.CENTER);
+    }
+
+    private void drawControl(Canvas c,float cx,float cy,float radius,String label,boolean primary) {
+        fill(paint,primary?0xCCB51F2B:0xAA111923);
+        c.drawCircle(cx,cy,radius*unit(),paint);
+        stroke(paint,primary?0xFFFF6972:0xAA9AAABB,2.0f*unit());
+        c.drawCircle(cx,cy,radius*unit(),paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+        paint.setTextSize((label.length()>4?10.0f:15.0f)*unit());
+        fill(paint,Color.WHITE);
+        c.drawText(label,cx,cy+5.0f*unit(),paint);
+    }
+
+    private void drawPause(Canvas c) {
+        drawDriveHud(c);
+        fill(paint,0xB800050A);
+        c.drawRect(0,0,w(),h(),paint);
+        panel(c,new RectF(w()*0.32f,h()*0.22f,w()*0.68f,h()*0.87f),0xF0141E29,18.0f);
+        drawBrand(c,w()*0.405f,h()*0.37f,25.0f);
+        text(c,"JOGO PAUSADO",w()*0.5f,h()*0.47f,15.0f,0xFFF1F3F6,true,Paint.Align.CENTER);
+        button(c,resumeRect(),"CONTINUAR",true);
+        button(c,returnHomeRect(),"VOLTAR AO MENU",false);
+    }
+
+    private void releaseControls() {
+        if (listener != null) listener.onInput(0.0f,0.0f,0.0f,0.0f);
+    }
+
+    private boolean inside(RectF rect,float x,float y) { return rect.contains(x,y); }
+
+    private void handleMenuTap(float x,float y) {
+        if (screen==HOME) {
+            if (inside(homeDriveRect(),x,y)) {
+                screen=DRIVE;
+                cockpitStyle=false;
+                listener.onPauseChanged(false);
+                listener.onInput(0,0,0,0);
+            } else if (inside(homeMapRect(),x,y)) {
+                screen=MAPS;
+            } else if (inside(homeGarageRect(),x,y)) {
+                screen=GARAGE;
+            }
+        } else if (screen==MAPS) {
+            if (inside(backRect(),x,y)) screen=HOME;
+            else if (inside(mapConfirmRect(),x,y)) {
+                listener.onMapSelected(selectedMap);
+                screen=HOME;
+            } else {
+                for (int i=0;i<3;i++) if (inside(mapCard(i),x,y)) selectedMap=i;
+            }
+        } else if (screen==GARAGE) {
+            if (inside(backRect(),x,y)) screen=HOME;
+            else if (inside(carConfirmRect(),x,y)) {
+                listener.onVehicleSelected(selectedVehicle);
+                screen=HOME;
+            } else if (inside(carPrevRect(),x,y)) {
+                selectedVehicle=(selectedVehicle+2)%3;
+            } else if (inside(carNextRect(),x,y)) {
+                selectedVehicle=(selectedVehicle+1)%3;
+            }
+        } else if (screen==PAUSE) {
+            if (inside(resumeRect(),x,y)) {
+                screen=DRIVE;
+                listener.onPauseChanged(false);
+            } else if (inside(returnHomeRect(),x,y)) {
+                listener.onPauseChanged(true);
+                screen=HOME;
+            }
+        }
+        invalidate();
+    }
+
+    private void updateDriveControls(MotionEvent event,int excludedPointer) {
+        boolean left=false,right=false,throttle=false,brake=false,handbrake=false;
+        for (int i=0;i<event.getPointerCount();i++) {
+            if (i==excludedPointer) continue;
+            float x=event.getX(i), y=event.getY(i);
+            if (distance(x,y,w()*0.105f,h()*0.83f)<54*unit()) left=true;
+            else if (distance(x,y,w()*0.205f,h()*0.83f)<54*unit()) right=true;
+            if (distance(x,y,w()*0.91f,h()*0.74f)<60*unit()) throttle=true;
+            if (distance(x,y,w()*0.79f,h()*0.74f)<54*unit()) brake=true;
+            if (distance(x,y,w()*0.68f,h()*0.86f)<51*unit()) handbrake=true;
+        }
+        listener.onInput(left==right?0.0f:(left?-1.0f:1.0f),throttle?1.0f:0.0f,
+                         brake?1.0f:0.0f,handbrake?1.0f:0.0f);
+    }
+
+    private float distance(float x1,float y1,float x2,float y2) {
+        float dx=x1-x2,dy=y1-y2;
+        return (float)Math.sqrt(dx*dx+dy*dy);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (screen==DRIVE) {
+            int action=event.getActionMasked();
+            if (action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN ||
+                action==MotionEvent.ACTION_MOVE) {
+                updateDriveControls(event,-1);
+                return true;
+            }
+            if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP) {
+                int index=event.getActionIndex();
+                float x=event.getX(index),y=event.getY(index);
+                if (action==MotionEvent.ACTION_UP && inside(cameraRect(),x,y)) {
+                    cockpitStyle=!cockpitStyle;
+                    listener.onCameraToggle();
+                } else if (action==MotionEvent.ACTION_UP && inside(pauseRect(),x,y)) {
+                    screen=PAUSE;
+                    listener.onPauseChanged(true);
+                }
+                updateDriveControls(event,index);
+                invalidate();
+                return true;
+            }
+            if (action==MotionEvent.ACTION_CANCEL) {
+                releaseControls();
+                return true;
+            }
+            return true;
+        }
+        if (event.getActionMasked()==MotionEvent.ACTION_UP) {
+            handleMenuTap(event.getX(),event.getY());
+            return true;
+        }
+        return true;
+    }
+}
