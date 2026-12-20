@@ -20,9 +20,9 @@ int main() {
     assert(nexus::BeginWeaponReload(state));
     assert(!nexus::TryFireWeapon(state));
     assert(!nexus::BeginWeaponReload(state));
-    nexus::TickWeapon(state, 1.0f);
+    for (int i = 0; i < 4; ++i) nexus::TickWeapon(state, 0.25f);
     assert(state.reloading && state.magazine == 28);
-    nexus::TickWeapon(state, 0.5f);
+    for (int i = 0; i < 2; ++i) nexus::TickWeapon(state, 0.25f);
     assert(!state.reloading && state.magazine == 30 && state.reserveAmmo == 118);
 
     nexus::ResetWeapon(state, 0, 5);
