@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Download pinned CC0 city GLB assets
+        run: bash tools/fetch_city_assets.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

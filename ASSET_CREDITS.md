@@ -74,3 +74,12 @@ This file records third-party assets considered for inclusion. Only assets with 
 - **Low Poly MP40-Gun for Mobile & Indie Games** — author nanan; CC BY 4.0; source: https://sketchfab.com/3d-models/low-poly-mp40-gun-for-mobile-indie-games-236289b1fd994a7988bdf09715708417
 
 The packaged copies preserve mesh geometry, node hierarchy and base-color appearance. Opaque base-color textures are reduced to 512 px / JPEG quality 82 for mobile package size. Unsupported normal, occlusion and metallic-roughness texture maps are omitted because the current renderer does not implement those channels. The models are displayed as static collection items only; no combat mechanics are present.
+
+
+## CC0 Brazilian city kit — runtime GLB assets
+- Creators/authors: Kayque Rotondo and Cláudia Dias Roxinol.
+- Source: https://github.com/kayquer/kit-cidade-lowpoly
+- Pinned source revision: 4545073dfe82620e6ebaf4173121d79f39f48e3f
+- License: CC0 1.0 Universal (verified in the repository LICENSE and CITATION.cff).
+- Runtime models: apartment block, high-rise, corner shop, traffic light, street light, park bench, sidewalk bin and bus stop shelter.
+- Build integration: tools/fetch_city_assets.sh downloads these eight GLBs from the pinned revision into app/src/main/assets/models/city. The renderer converts their GLB material colors and triangle geometry into streamed city-chunk meshes and retains procedural fallbacks.

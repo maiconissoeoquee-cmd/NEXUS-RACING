@@ -7,7 +7,7 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 - Main menu with aligned NEXUS RACING styling.
 - Three separate 5.4 km closed driving circuits: Cidade Neon, Costa Dourada and Serra Veloz, each with its own curved route profile.
 - Rolling local world streaming with ten reusable 180 m chunks, curved road surfaces, shoulders, lane markings, barriers and track-specific terrain.
-- Themed procedural scenery: city buildings, gantry and street lamps; tropical coastline with beach/water/palms/huts/lighthouse and beach details; mountain terrain/rocks/tunnel with reflective posts and warning boards.
+- Themed scenery: city GLB buildings, shops, street furniture and traffic lights with procedural fallback; tropical coastline with beach/water/palms/huts/lighthouse; mountain terrain/rocks/tunnel with reflectors and warning boards.
 - Curved road-edge collision shared with the same track centerline used by the renderer.
 - Lap rollover and route telemetry. Selected region/vehicle and best cumulative distance/laps per region are saved locally on Android.
 - Three selectable vehicle configurations: optional Centenario LP-770 and V12 Goblin GLB models in slots 0/1, each with a procedural fallback, plus a procedural Muscle Classic. The V12 importer recognizes four named wheel nodes for wheel roll and front steering; all three slots retain matching handling/performance profiles.
@@ -71,7 +71,7 @@ Only ship art/audio assets with verified redistribution rights. Record each sour
 
 ## Asset intake
 
-The current renderer still uses procedural vertex-color meshes. Detailed GLB models and city packs are being audited before runtime integration; they are not yet represented as playable in-game assets. See ASSET_CREDITS.md and docs/ASSET_INTAKE.md. Use python tools/audit_glb_assets.py <asset.glb|asset.zip> to inspect model structure, embedded license metadata, and archive contents without extracting ZIP files.
+The city runtime now uses a pinned selection of eight CC0 Brazilian low-poly city GLBs. The Android CI downloads them before building; local builds should run `bash tools/fetch_city_assets.sh` first. Detailed player vehicle GLBs and weapon showcase files remain optional and still need to be added separately. See ASSET_CREDITS.md and docs/ASSET_INTAKE.md. Use python tools/audit_glb_assets.py <asset.glb|asset.zip> to inspect model structure, embedded license metadata, and archive contents without extracting ZIP files.
 
 
 GLB importer foundation: app/src/main/cpp/gltf_asset.* extracts active-scene triangle meshes, node world transforms, normals, UV0, basic material factors, embedded images and scene bounds. The Android renderer can submit the selected optional vehicle and its base-color textures when the binary asset is present.

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <vector>
+#include <utility>
 
 #include "vehicle_physics.h"
 #include "track_world.h"
@@ -74,6 +75,19 @@ int importedCarAttemptedVehicleId = -1;
 std::vector<ImportedGpuMesh> importedCarGpuMeshes;
 std::vector<GLuint> importedImageTextures;
 constexpr int kImportedCarCount = 2;
+constexpr int kCityAssetCount = 8;
+enum CityAssetId {
+    kCityApartment=0, kCityHighrise=1, kCityCornerShop=2, kCityTrafficLight=3,
+    kCityStreetLight=4, kCityBench=5, kCityTrashBin=6, kCityBusStop=7
+};
+constexpr const char* kCityAssetPaths[kCityAssetCount] = {
+    "models/city/apartment_block.glb","models/city/highrise.glb",
+    "models/city/corner_shop.glb","models/city/traffic_light.glb",
+    "models/city/street_light.glb","models/city/bench.glb",
+    "models/city/trash_bin.glb","models/city/bus_stop.glb"
+};
+std::array<nexus::assets::GltfAsset,kCityAssetCount> cityAssetSources{};
+std::array<bool,kCityAssetCount> cityAssetReady{};
 constexpr int kWeaponShowcaseCount = 3;
 constexpr int kImportedAssetCount = kImportedCarCount + kWeaponShowcaseCount;
 constexpr const char* kImportedAssetPaths[kImportedAssetCount] = {
@@ -121,6 +135,9 @@ void cylinderX(std::vector<Vertex>& out,Vec3 center,float radius,float width,flo
 void recreateSceneFramebuffer();
 void setMvp(const Mat4& mvp);
 void setMvpWithModel(const Mat4& mvp,const Mat4& model);
+bool appendCityAssetInstance(std::vector<Vertex>& out,int assetId,float progress,
+                             float lateral,float side,float maxWidth,float maxDepth,
+                             float maxHeight,bool faceRoad);
 
 Vec3 add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
@@ -554,15 +571,18 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
                  trackPoint(0,p-6.0f,side*24.0f,0.07f),
                  trackPoint(0,p-5.5f,side*24.0f,0.07f),
                  trackPoint(0,p-5.5f,side*16.0f,0.07f),0.87f,0.86f,0.77f);
-            const Vec3 signal=trackPoint(0,p-7.5f,side*12.5f,3.2f);
-            box(out,{signal.x,signal.y+2.6f,signal.z},{0.18f,5.2f,0.18f},0.16f,0.17f,0.18f);
-            box(out,{signal.x,signal.y+5.25f,signal.z},{0.52f,1.38f,0.46f},0.055f,0.065f,0.075f);
-            for(int light=0;light<3;++light) {
-                const float y=signal.y+5.68f-static_cast<float>(light)*0.40f;
-                const float red=light==0?0.96f:0.16f;
-                const float amber=light==1?0.94f:0.17f;
-                const float green=light==2?0.68f:0.10f;
-                box(out,{signal.x,y,signal.z+0.24f},{0.24f,0.23f,0.035f},red,amber,green);
+            const Vec3 signal=trackPoint(0,p-7.5f,side*12.5f,0.0f);
+            if (!appendCityAssetInstance(out,kCityTrafficLight,p-7.5f,side*12.5f,
+                                         side,1.6f,1.6f,6.0f,false)) {
+                box(out,{signal.x,signal.y+2.6f,signal.z},{0.18f,5.2f,0.18f},0.16f,0.17f,0.18f);
+                box(out,{signal.x,signal.y+5.25f,signal.z},{0.52f,1.38f,0.46f},0.055f,0.065f,0.075f);
+                for(int light=0;light<3;++light) {
+                    const float y=signal.y+5.68f-static_cast<float>(light)*0.40f;
+                    const float red=light==0?0.96f:0.16f;
+                    const float amber=light==1?0.94f:0.17f;
+                    const float green=light==2?0.68f:0.10f;
+                    box(out,{signal.x,y,signal.z+0.24f},{0.24f,0.23f,0.035f},red,amber,green);
+                }
             }
         }
     }
@@ -576,6 +596,10 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
         for(float side:{-1.0f,1.0f}) {
             const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
             const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
+            const int buildingAsset=(index%7==0)?kCityCornerShop:
+                                    ((index%3==0)?kCityHighrise:kCityApartment);
+            if (appendCityAssetInstance(out,buildingAsset,p,lateral,side,
+                                        10.0f,14.0f,height+4.0f,true)) continue;
             const int floors=std::max(2,static_cast<int>(height/5.2f));
             const float shade=0.16f+static_cast<float>(index%4)*0.035f;
             const float facadeX=lateral-side*5.07f;
@@ -642,22 +666,42 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
         for(float side:{-1.0f,1.0f}) {
             box(out,trackPoint(0,p,side*52.5f,0.16f),
                 {0.35f,0.32f,5.0f},0.39f,0.41f,0.43f);
-            box(out,trackPoint(0,p,side*50.5f,4.1f),
-                {0.20f,8.2f,0.20f},0.16f,0.18f,0.21f);
-            box(out,trackPoint(0,p,side*49.8f,8.12f),
-                {1.5f,0.14f,0.18f},0.20f,0.22f,0.24f);
-            box(out,trackPoint(0,p,side*49.1f,7.98f),
-                {0.72f,0.16f,0.55f},0.98f,0.78f,0.48f);
+            if (!appendCityAssetInstance(out,kCityStreetLight,p,side*50.5f,side,
+                                         1.8f,1.8f,8.5f,false)) {
+                box(out,trackPoint(0,p,side*50.5f,4.1f),
+                    {0.20f,8.2f,0.20f},0.16f,0.18f,0.21f);
+                box(out,trackPoint(0,p,side*49.8f,8.12f),
+                    {1.5f,0.14f,0.18f},0.20f,0.22f,0.24f);
+                box(out,trackPoint(0,p,side*49.1f,7.98f),
+                    {0.72f,0.16f,0.55f},0.98f,0.78f,0.48f);
+            }
             if(static_cast<int>(std::floor(p/42.0f))%2==0) {
                 const float treeLateral=side*45.0f;
                 buildCityTree(out,trackPoint(0,p,treeLateral,0.0f),2.2f,
                     static_cast<int>(std::floor(p/42.0f)));
-                const Vec3 bench=trackPoint(0,p+11.0f,side*45.8f,0.42f);
-                box(out,bench,{1.75f,0.16f,0.55f},0.30f,0.17f,0.08f);
-                box(out,{bench.x,bench.y+0.34f,bench.z+0.23f},
-                    {1.75f,0.54f,0.12f},0.31f,0.18f,0.09f);
-                box(out,trackPoint(0,p+15.0f,side*44.4f,0.55f),
-                    {0.42f,1.10f,0.42f},0.11f,0.12f,0.13f);
+                const Vec3 bench=trackPoint(0,p+11.0f,side*45.8f,0.0f);
+                if (!appendCityAssetInstance(out,kCityBench,p+11.0f,side*45.8f,
+                                             side,2.0f,1.0f,1.3f,false)) {
+                    box(out,{bench.x,bench.y+0.42f,bench.z},{1.75f,0.16f,0.55f},0.30f,0.17f,0.08f);
+                    box(out,{bench.x,bench.y+0.76f,bench.z+0.23f},
+                        {1.75f,0.54f,0.12f},0.31f,0.18f,0.09f);
+                }
+                if (!appendCityAssetInstance(out,kCityTrashBin,p+15.0f,side*44.4f,
+                                             side,0.75f,0.75f,1.35f,false))
+                    box(out,trackPoint(0,p+15.0f,side*44.4f,0.55f),
+                        {0.42f,1.10f,0.42f},0.11f,0.12f,0.13f);
+            }
+        }
+    }
+
+    // Bus shelters are placed beside the avenues, away from the main carriageway.
+    for(float p=startProgress;p<endProgress;p+=252.0f) {
+        for(float side:{-1.0f,1.0f}) {
+            if (!appendCityAssetInstance(out,kCityBusStop,p+21.0f,side*54.5f,
+                                         side,5.2f,2.5f,3.8f,false)) {
+                const Vec3 stop=trackPoint(0,p+21.0f,side*54.5f,1.55f);
+                box(out,stop,{4.0f,0.20f,1.8f},0.12f,0.25f,0.18f);
+                box(out,{stop.x,stop.y+0.9f,stop.z},{0.10f,1.8f,1.6f},0.18f,0.36f,0.42f);
             }
         }
     }
@@ -1234,6 +1278,80 @@ bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
         offset+=static_cast<std::size_t>(read);
     }
     AAsset_close(asset);
+    return true;
+}
+
+void loadCityAssetsCpu() {
+    int readyCount=0;
+    for (int assetId=0;assetId<kCityAssetCount;++assetId) {
+        std::vector<std::uint8_t> bytes;
+        if (!readAndroidAsset(kCityAssetPaths[assetId],&bytes)) {
+            LOGI("Optional CC0 city GLB missing: %s; procedural fallback retained",
+                 kCityAssetPaths[assetId]);
+            continue;
+        }
+        std::string error;
+        nexus::assets::GltfAsset parsed;
+        if (!nexus::assets::LoadGlbFromMemory(bytes.data(),bytes.size(),&parsed,&error)) {
+            LOGE("CC0 city GLB rejected (%s): %s",kCityAssetPaths[assetId],error.c_str());
+            continue;
+        }
+        cityAssetSources[assetId]=std::move(parsed);
+        cityAssetReady[assetId]=true;
+        ++readyCount;
+    }
+    LOGI("CC0 city assets ready: %d/%d",readyCount,kCityAssetCount);
+}
+
+bool appendCityAssetInstance(std::vector<Vertex>& out,int assetId,float progress,
+                             float lateral,float side,float maxWidth,float maxDepth,
+                             float maxHeight,bool faceRoad) {
+    if (assetId<0 || assetId>=kCityAssetCount ||
+        !cityAssetReady[static_cast<std::size_t>(assetId)]) return false;
+    const auto& asset=cityAssetSources[static_cast<std::size_t>(assetId)];
+    if (!asset.hasBounds || asset.primitives.empty()) return false;
+
+    const float minX=asset.boundsMin[0], minY=asset.boundsMin[1], minZ=asset.boundsMin[2];
+    const float sizeX=std::max(0.0001f,asset.boundsMax[0]-minX);
+    const float sizeY=std::max(0.0001f,asset.boundsMax[1]-minY);
+    const float sizeZ=std::max(0.0001f,asset.boundsMax[2]-minZ);
+    const float fit=std::min({maxWidth/sizeX,maxDepth/sizeZ,maxHeight/sizeY});
+    if (!std::isfinite(fit) || fit<=0.0f) return false;
+
+    const float centerX=(minX+asset.boundsMax[0])*0.5f;
+    const float centerZ=(minZ+asset.boundsMax[2])*0.5f;
+    const float yaw=faceRoad?-side*kPi*0.5f:0.0f;
+    const float cs=std::cos(yaw), sn=std::sin(yaw);
+    const Vec3 origin=trackPoint(0,progress,lateral,0.0f);
+
+    for (const auto& primitive:asset.primitives) {
+        if (primitive.vertices.empty() || primitive.indices.size()<3) continue;
+        float color[3]={0.62f,0.64f,0.67f};
+        if (primitive.materialIndex<asset.materials.size()) {
+            const auto& material=asset.materials[primitive.materialIndex];
+            color[0]=material.baseColor[0];
+            color[1]=material.baseColor[1];
+            color[2]=material.baseColor[2];
+        }
+        for (std::size_t index=0;index+2<primitive.indices.size();index+=3) {
+            const std::uint32_t ia=primitive.indices[index];
+            const std::uint32_t ib=primitive.indices[index+1];
+            const std::uint32_t ic=primitive.indices[index+2];
+            if (ia>=primitive.vertices.size() || ib>=primitive.vertices.size() ||
+                ic>=primitive.vertices.size()) continue;
+            auto transform=[&](const nexus::assets::GltfVertex& vertex) {
+                const float lx=(vertex.position[0]-centerX)*fit;
+                const float ly=(vertex.position[1]-minY)*fit;
+                const float lz=(vertex.position[2]-centerZ)*fit;
+                const float wx=cs*lx-sn*lz;
+                const float wz=sn*lx+cs*lz;
+                return Vec3{origin.x+wx,origin.y+ly,origin.z+wz};
+            };
+            triangle(out,transform(primitive.vertices[ia]),
+                     transform(primitive.vertices[ib]),transform(primitive.vertices[ic]),
+                     color[0],color[1],color[2]);
+        }
+    }
     return true;
 }
 
@@ -1842,6 +1960,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         playerOnFoot=false; playerState=nexus::PlayerState{}; playerInput=nexus::PlayerInput{};
     }
     loadImportedCarCpu(selectedVehicle);
+    loadCityAssetsCpu();
     buildCar();
     buildWheelMesh();
     buildPlayerMesh(playerVertices,0.0f);
