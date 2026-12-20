@@ -47,6 +47,8 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     }
     @Override public void onExitVehicle() { if(surface!=null) surface.exitVehicle(); }
     @Override public void onEnterVehicle() { if(surface!=null) surface.enterVehicle(); }
+    @Override public void onFireWeapon() { if(surface!=null) surface.fireWeapon(); }
+    @Override public void onReloadWeapon() { if(surface!=null) surface.reloadWeapon(); }
 
     @Override public void onMapSelected(int mapId) {
         int safeMap = Math.max(0, Math.min(2, mapId));

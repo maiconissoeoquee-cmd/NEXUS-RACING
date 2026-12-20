@@ -20,6 +20,8 @@ final class NexusOverlay extends View {
         void onPlayerInput(float forward,float strafe,float lookDelta);
         void onExitVehicle();
         void onEnterVehicle();
+        void onFireWeapon();
+        void onReloadWeapon();
         void onMapSelected(int mapId);
         void onVehicleSelected(int vehicleId);
         void onRaceStart();
@@ -98,6 +100,9 @@ final class NexusOverlay extends View {
     private boolean telemetryRunning = false;
     private boolean onFoot=false;
     private float lastLookX=Float.NaN;
+    private int weaponMagazine=30;
+    private int weaponReserve=120;
+    private int remainingTargets=6;
 
     private final Runnable introTick = new Runnable() {
         @Override public void run() {
@@ -127,6 +132,11 @@ final class NexusOverlay extends View {
             }
             if (values != null && values.length >= 16) {
                 if(values.length>=17) onFoot=values[16]>0.5f;
+                if(values.length>=20) {
+                    weaponMagazine=Math.max(0,Math.round(values[17]));
+                    weaponReserve=Math.max(0,Math.round(values[18]));
+                    remainingTargets=Math.max(0,Math.round(values[19]));
+                }
                 speedKmh = Math.max(0.0f, values[0]);
                 driftAngle = values[1];
                 gear = values[2];
@@ -304,6 +314,8 @@ final class NexusOverlay extends View {
     private RectF pauseRect() { return new RectF(w()*0.91f,h()*0.055f,w()*0.975f,h()*0.15f); }
     private RectF cameraRect() { return new RectF(w()*0.82f,h()*0.055f,w()*0.895f,h()*0.15f); }
     private RectF vehicleModeRect() { return new RectF(w()*0.64f,h()*0.055f,w()*0.80f,h()*0.15f); }
+    private RectF fireRect() { return new RectF(w()*0.82f,h()*0.70f,w()*0.975f,h()*0.88f); }
+    private RectF reloadRect() { return new RectF(w()*0.62f,h()*0.73f,w()*0.79f,h()*0.87f); }
     private RectF resumeRect() { return new RectF(w()*0.38f,h()*0.55f,w()*0.62f,h()*0.66f); }
     private RectF returnHomeRect() { return new RectF(w()*0.38f,h()*0.70f,w()*0.62f,h()*0.81f); }
     private RectF finishRetryRect() { return new RectF(w()*0.34f,h()*0.77f,w()*0.66f,h()*0.85f); }
@@ -645,9 +657,17 @@ final class NexusOverlay extends View {
         panel(c,new RectF(w()*0.025f,h()*0.035f,w()*0.35f,h()*0.20f),0xAA090F18,12.0f);
         text(c,"NEXUS RACING",w()*0.045f,h()*0.09f,13.0f,0xFFF5F6F7,true,Paint.Align.LEFT);
         text(c,"EXPLORAÇÃO A PÉ  •  "+MAP_NAMES[selectedMap],w()*0.045f,h()*0.145f,9.0f,0xFFC2CDD8,false,Paint.Align.LEFT);
-        text(c,"Arraste o lado direito para olhar",w()*0.045f,h()*0.18f,8.0f,0xFFFFA0A5,true,Paint.Align.LEFT);
+        text(c,"RIFLE • MUNIÇÃO "+weaponMagazine+"/"+weaponReserve+" • ALVOS "+remainingTargets,
+             w()*0.045f,h()*0.18f,8.0f,0xFFE4C99A,true,Paint.Align.LEFT);
         button(c,vehicleModeRect(),"ENTRAR",true); button(c,cameraRect(),"CÂMERA",false); button(c,pauseRect(),"Ⅱ",false);
+        button(c,fireRect(),"ATIRAR",true); button(c,reloadRect(),"RECARREGAR",false);
         drawControl(c,w()*0.16f,h()*0.80f,58.0f,"ANDAR",false);
+        stroke(paint,0xCCFFFFFF,2.0f*unit());
+        float cx=w()*0.5f, cy=h()*0.48f, arm=8.0f*unit(), space=3.0f*unit();
+        c.drawLine(cx-arm-space,cy,cx-space,cy,paint);
+        c.drawLine(cx+space,cy,cx+arm+space,cy,paint);
+        c.drawLine(cx,cy-arm-space,cx,cy-space,paint);
+        c.drawLine(cx,cy+space,cx,cy+arm+space,paint);
     }
 
     private void drawCockpitDashboard(Canvas c) {
@@ -906,11 +926,14 @@ final class NexusOverlay extends View {
         for(int i=0;i<event.getPointerCount();i++) {
             if(i==excludedPointer) continue;
             float x=event.getX(i),y=event.getY(i);
-            if(x<w()*0.48f&&y>h()*0.42f) {
+            if(allowLook && inside(fireRect(),x,y)) {
+                listener.onFireWeapon();
+            } else if(x<w()*0.48f&&y>h()*0.42f) {
                 float radius=78.0f*unit();
                 strafe=Math.max(-1.0f,Math.min(1.0f,(x-w()*0.16f)/radius));
                 forward=Math.max(-1.0f,Math.min(1.0f,(h()*0.80f-y)/radius));
-            } else if(allowLook&&x>=w()*0.48f&&y>h()*0.22f) {
+            } else if(allowLook&&x>=w()*0.48f&&y>h()*0.22f &&
+                      !inside(reloadRect(),x,y)) {
                 if(!Float.isNaN(lastLookX)) lookDelta=Math.max(-0.65f,Math.min(0.65f,(x-lastLookX)*0.006f));
                 lastLookX=x;
             }
@@ -943,13 +966,16 @@ final class NexusOverlay extends View {
             int action=event.getActionMasked();
             if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
                 int index=event.getActionIndex(); float x=event.getX(index),y=event.getY(index);
-                lastLookX=(x>=w()*0.48f&&y>h()*0.22f)?x:Float.NaN;
+                lastLookX=(x>=w()*0.48f&&y>h()*0.22f &&
+                           !inside(fireRect(),x,y) && !inside(reloadRect(),x,y))?x:Float.NaN;
                 updatePlayerControls(event,-1,false); return true;
             }
             if(action==MotionEvent.ACTION_MOVE) { updatePlayerControls(event,-1,true); invalidate(); return true; }
             if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP) {
                 int index=event.getActionIndex(); float x=event.getX(index),y=event.getY(index);
-                if(inside(vehicleModeRect(),x,y)) listener.onEnterVehicle();
+                if(inside(fireRect(),x,y)) listener.onFireWeapon();
+                else if(inside(reloadRect(),x,y)) listener.onReloadWeapon();
+                else if(inside(vehicleModeRect(),x,y)) listener.onEnterVehicle();
                 else if(inside(cameraRect(),x,y)) listener.onCameraToggle();
                 else if(inside(pauseRect(),x,y)){screen=PAUSE;listener.onPauseChanged(true);invalidate();return true;}
                 if(action==MotionEvent.ACTION_POINTER_UP) {

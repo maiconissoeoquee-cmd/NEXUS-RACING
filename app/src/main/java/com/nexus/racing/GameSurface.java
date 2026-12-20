@@ -23,6 +23,8 @@ final class GameSurface extends GLSurfaceView {
     }
     void exitVehicle() { queueEvent(NativeRenderer::nativeExitVehicle); }
     void enterVehicle() { queueEvent(NativeRenderer::nativeEnterVehicle); }
+    void fireWeapon() { queueEvent(NativeRenderer::nativeFireWeapon); }
+    void reloadWeapon() { queueEvent(NativeRenderer::nativeReloadWeapon); }
 
     void toggleCamera() {
         queueEvent(NativeRenderer::nativeToggleCamera);

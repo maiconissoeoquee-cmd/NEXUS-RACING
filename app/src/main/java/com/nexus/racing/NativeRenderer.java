@@ -37,6 +37,8 @@ final class NativeRenderer implements GLSurfaceView.Renderer {
     static native void nativeSetPlayerInput(float forward,float strafe,float lookDelta);
     static native void nativeExitVehicle();
     static native void nativeEnterVehicle();
+    static native void nativeFireWeapon();
+    static native void nativeReloadWeapon();
     static native void nativeToggleCamera();
     static native void nativeSelectMap(int mapId);
     static native void nativeSelectVehicle(int vehicleId);
