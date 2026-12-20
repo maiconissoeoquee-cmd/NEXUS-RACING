@@ -86,15 +86,35 @@ Mat4 lookAt(Vec3 eye, Vec3 target, Vec3 up) {
 Vec3 forwardVector(float yaw) { return {std::sin(yaw),0.0f,-std::cos(yaw)}; }
 Vec3 rightVector(float yaw) { return {std::cos(yaw),0.0f,std::sin(yaw)}; }
 Mat4 carModelMatrix(const nexus::VehicleState& state) {
-    Mat4 m=identity();
-    const float c=std::cos(state.yaw), s=std::sin(state.yaw);
     float width=1.0f, height=1.0f, length=1.0f;
     if (selectedVehicle == 1) { width=0.98f; height=0.91f; length=1.08f; }
     if (selectedVehicle == 2) { width=1.04f; height=0.96f; length=1.02f; }
-    m.v[0]=c*width; m.v[2]=s*width;
-    m.v[5]=height;
-    m.v[8]=-s*length; m.v[10]=c*length;
-    m.v[12]=state.x; m.v[13]=0.0f; m.v[14]=state.z;
+
+    Mat4 yaw=identity();
+    const float cy=std::cos(state.yaw), sy=std::sin(state.yaw);
+    yaw.v[0]=cy; yaw.v[2]=sy;
+    yaw.v[8]=-sy; yaw.v[10]=cy;
+
+    // Apply suspension-derived body roll and pitch in local vehicle space.
+    Mat4 roll=identity();
+    const float cr=std::cos(state.bodyRoll), sr=std::sin(state.bodyRoll);
+    roll.v[0]=cr; roll.v[1]=sr;
+    roll.v[4]=-sr; roll.v[5]=cr;
+
+    Mat4 pitch=identity();
+    const float cp=std::cos(state.bodyPitch), sp=std::sin(state.bodyPitch);
+    pitch.v[5]=cp; pitch.v[6]=sp;
+    pitch.v[9]=-sp; pitch.v[10]=cp;
+
+    Mat4 vehicleScale=identity();
+    vehicleScale.v[0]=width;
+    vehicleScale.v[5]=height;
+    vehicleScale.v[10]=length;
+
+    Mat4 m=multiply(multiply(multiply(yaw,roll),pitch),vehicleScale);
+    m.v[12]=state.x;
+    m.v[13]=0.0f;
+    m.v[14]=state.z;
     return m;
 }
 
@@ -499,12 +519,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
         std::lock_guard<std::mutex> lock(stateMutex);
         if (!paused) {
             nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt);
-            // Wide but finite road shoulders prevent the car from escaping the playable test region.
-            if (vehicleState.x < -11.2f || vehicleState.x > 11.2f) {
-                vehicleState.x=std::clamp(vehicleState.x,-11.2f,11.2f);
-                vehicleState.speed*=0.72f;
-                vehicleState.lateralSpeed*=0.35f;
-            }
+            // Road-edge contacts are resolved inside StepVehicle using the active track bounds.
             if (vehicleState.z < -1380.0f) vehicleState.z=90.0f;
         }
         stateSnapshot=vehicleState;
@@ -537,9 +552,8 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectMap(JNIEnv*,jclass,jint mapId) 
     }
     applyMapSky();
     std::lock_guard<std::mutex> lock(stateMutex);
-    vehicleState.x=0.0f; vehicleState.z=0.0f; vehicleState.yaw=0.0f;
-    vehicleState.speed=0.0f; vehicleState.lateralSpeed=0.0f;
-    vehicleState.yawRate=0.0f; vehicleState.drifting=false; vehicleState.driftAngle=0.0f;
+    vehicleState=nexus::VehicleState{};
+    driveInput=nexus::DriveInput{};
     LOGI("Selected region: %d",selectedMap);
 }
 extern "C" JNIEXPORT void JNICALL
@@ -550,9 +564,23 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
         LOGE("Unable to upload selected vehicle mesh");
     }
     std::lock_guard<std::mutex> lock(stateMutex);
-    vehicleState.speed=0.0f; vehicleState.lateralSpeed=0.0f;
-    vehicleState.yawRate=0.0f; vehicleState.drifting=false;
+    vehicleState.speed=0.0f;
+    vehicleState.lateralSpeed=0.0f;
+    vehicleState.yawRate=0.0f;
+    vehicleState.drifting=false;
     vehicleState.driftAngle=0.0f;
+    vehicleState.bodyPitch=0.0f;
+    vehicleState.bodyPitchRate=0.0f;
+    vehicleState.bodyRoll=0.0f;
+    vehicleState.bodyRollRate=0.0f;
+    vehicleState.suspensionCompression.fill(0.12f);
+    vehicleState.suspensionVelocity.fill(0.0f);
+    vehicleState.frontSlipAngle=0.0f;
+    vehicleState.rearSlipAngle=0.0f;
+    vehicleState.frontLateralAcceleration=0.0f;
+    vehicleState.rearLateralAcceleration=0.0f;
+    vehicleState.collisionImpulse=0.0f;
+    vehicleState.collided=false;
     LOGI("Selected vehicle: %d",selectedVehicle);
 }
 extern "C" JNIEXPORT void JNICALL

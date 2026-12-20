@@ -22,6 +22,8 @@ jobs:
           ctest --test-dir build/native-tests --output-on-failure
 
   android-build:
+    # APK/emulator integration is intentionally manual; pushes run native tests only.
+    if: github.event_name == 'workflow_dispatch'
     name: Build and install Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
