@@ -29,13 +29,15 @@ constexpr float kPi = 3.14159265358979323846f;
 struct Vec3 { float x, y, z; };
 struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
-struct ImportedVertex { float x,y,z,r,g,b,u,v; };
+struct ImportedVertex { float x,y,z,r,g,b,u,v,nx,ny,nz; };
 struct ScreenVertex { float x,y,z,r,g,b,u,v; };
 struct ImportedGpuMesh {
     GLuint vao=0,vbo=0,ebo=0,texture=0;
     GLsizei indexCount=0;
     int wheelIndex=-1;
     float wheelPivot[3]{};
+    float metallic=0.0f;
+    float roughness=0.82f;
 };
 
 GLuint program = 0;
@@ -55,6 +57,10 @@ GLint useTextureLocation = -1;
 GLint baseColorSamplerLocation = -1;
 GLint graphicsQualityLocation = -1;
 GLint presentPassLocation = -1;
+GLint modelLocation = -1;
+GLint metallicLocation = -1;
+GLint roughnessLocation = -1;
+GLint cameraPositionLocation = -1;
 AAssetManager* androidAssetManager = nullptr;
 nexus::assets::GltfAsset importedCarAsset;
 bool importedCarCpuReady = false;
@@ -104,6 +110,7 @@ void destroyImportedCarGpu();
 void destroySceneFramebuffer();
 void recreateSceneFramebuffer();
 void setMvp(const Mat4& mvp);
+void setMvpWithModel(const Mat4& mvp,const Mat4& model);
 
 Vec3 add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
@@ -712,33 +719,62 @@ const char* vertexShaderSource=R"GLSL(#version 300 es
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec3 aColor;
 layout(location=2) in vec2 aUv;
+layout(location=3) in vec3 aNormal;
 uniform mat4 uMvp;
+uniform mat4 uModel;
 out vec3 vColor;
 out vec2 vUv;
-out vec3 vPosition;
-void main(){ vColor=aColor; vUv=aUv; vPosition=aPosition; gl_Position=uMvp*vec4(aPosition,1.0); }
+out vec3 vWorldPosition;
+out vec3 vWorldNormal;
+void main(){
+    vec4 world=uModel*vec4(aPosition,1.0);
+    vColor=aColor;
+    vUv=aUv;
+    vWorldPosition=world.xyz;
+    vWorldNormal=mat3(transpose(inverse(uModel)))*aNormal;
+    gl_Position=uMvp*vec4(aPosition,1.0);
+}
 )GLSL";
 const char* fragmentShaderSource=R"GLSL(#version 300 es
 precision highp float;
 in vec3 vColor;
 in vec2 vUv;
-in vec3 vPosition;
+in vec3 vWorldPosition;
+in vec3 vWorldNormal;
 uniform sampler2D uBaseColorTexture;
 uniform int uUseBaseColorTexture;
 uniform int uGraphicsQuality;
 uniform int uPresentPass;
+uniform float uMetallic;
+uniform float uRoughness;
+uniform vec3 uCameraPosition;
 out vec4 outColor;
 void main(){
     vec4 base=vec4(vColor,1.0);
     if(uUseBaseColorTexture==1) base*=texture(uBaseColorTexture,vUv);
     if(uPresentPass==0){
-        vec3 normal=cross(dFdx(vPosition),dFdy(vPosition));
-        float normalLength=max(length(normal),0.0001);
-        normal/=normalLength;
+        vec3 normal=vWorldNormal;
+        if(dot(normal,normal)<0.0001)
+            normal=cross(dFdx(vWorldPosition),dFdy(vWorldPosition));
+        normal=normalize(normal);
         if(!gl_FrontFacing) normal=-normal;
+
         vec3 lightDirection=normalize(vec3(-0.35,0.82,0.45));
-        float diffuse=max(dot(normal,lightDirection),0.0);
-        base.rgb*=0.72+0.28*diffuse;
+        vec3 viewDirection=normalize(uCameraPosition-vWorldPosition);
+        vec3 halfVector=normalize(lightDirection+viewDirection);
+        float nDotL=max(dot(normal,lightDirection),0.0);
+        float nDotV=max(dot(normal,viewDirection),0.0);
+        float metallic=clamp(uMetallic,0.0,1.0);
+        float roughness=clamp(uRoughness,0.045,1.0);
+        float specularPower=mix(128.0,5.0,roughness*roughness);
+        float specularTerm=pow(max(dot(normal,halfVector),0.0),specularPower)
+                           *(1.0-roughness*0.55)*nDotL;
+        vec3 f0=mix(vec3(0.04),base.rgb,metallic);
+        vec3 specular=f0*specularTerm;
+        vec3 diffuse=base.rgb*(1.0-metallic)*(0.28+0.72*nDotL);
+        float fresnel=pow(1.0-nDotV,5.0);
+        base.rgb=diffuse+specular+f0*fresnel*0.035;
+
         if(uGraphicsQuality>=3){
             float luma=dot(base.rgb,vec3(0.2126,0.7152,0.0722));
             base.rgb=mix(vec3(luma),base.rgb,1.045);
@@ -951,6 +987,7 @@ void destroyGpuResources() {
     baseColorSamplerLocation = -1;
     graphicsQualityLocation = -1;
     presentPassLocation = -1;
+    modelLocation = metallicLocation = roughnessLocation = cameraPositionLocation = -1;
 }
 
 bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
@@ -1084,6 +1121,7 @@ bool uploadImportedCarGpu() {
             return false;
         }
         float color[4]={0.72f,0.74f,0.78f,1.0f};
+        float metallic=0.0f, roughness=0.82f;
         GLuint texture=0;
         if (primitive.materialIndex<importedCarAsset.materials.size()) {
             const auto& material=importedCarAsset.materials[primitive.materialIndex];
@@ -1091,6 +1129,8 @@ bool uploadImportedCarGpu() {
             color[1]=material.baseColor[1];
             color[2]=material.baseColor[2];
             color[3]=material.baseColor[3];
+            metallic=material.metallic;
+            roughness=material.roughness;
             if (material.baseColorTexture>=0 &&
                 static_cast<std::size_t>(material.baseColorTexture)<importedCarAsset.textures.size()) {
                 const int imageIndex=importedCarAsset.textures[static_cast<std::size_t>(material.baseColorTexture)].imageIndex;
@@ -1102,10 +1142,13 @@ bool uploadImportedCarGpu() {
         vertices.reserve(primitive.vertices.size());
         for (const auto& source:primitive.vertices) {
             vertices.push_back({source.position[0],source.position[1],source.position[2],
-                                color[0],color[1],color[2],source.uv0[0],source.uv0[1]});
+                                color[0],color[1],color[2],source.uv0[0],source.uv0[1],
+                                source.normal[0],source.normal[1],source.normal[2]});
         }
         ImportedGpuMesh mesh;
         mesh.texture=texture;
+        mesh.metallic=std::clamp(metallic,0.0f,1.0f);
+        mesh.roughness=std::clamp(roughness,0.045f,1.0f);
         mesh.indexCount=static_cast<GLsizei>(primitive.indices.size());
         const char* wheelNodeNames[4] = {
             "car_wheel_FL","car_wheel_FR","car_wheel_BL","car_wheel_BR"
@@ -1147,6 +1190,8 @@ bool uploadImportedCarGpu() {
         glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(3*sizeof(float)));
         glEnableVertexAttribArray(2);
         glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(6*sizeof(float)));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(8*sizeof(float)));
         glBindVertexArray(0);
         if (glGetError()!=GL_NO_ERROR) {
             glDeleteVertexArrays(1,&mesh.vao);
@@ -1213,7 +1258,9 @@ void drawImportedMeshes(const Mat4& vp,const Mat4& baseModel,float steering) {
                              translation(-pivot.x,-pivot.y,-pivot.z))));
             meshModel=multiply(baseModel,pivotTransform);
         }
-        setMvp(multiply(vp,meshModel));
+        setMvpWithModel(multiply(vp,meshModel),meshModel);
+        if (metallicLocation>=0) glUniform1f(metallicLocation,mesh.metallic);
+        if (roughnessLocation>=0) glUniform1f(roughnessLocation,mesh.roughness);
         glBindVertexArray(mesh.vao);
         glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
     }
@@ -1256,7 +1303,19 @@ void drawImportedShowcaseAsset(const Mat4& vp) {
     drawImportedMeshes(vp,importedShowcaseModelMatrix(),0.0f);
 }
 
-void setMvp(const Mat4& mvp) { glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v); }
+void setMvp(const Mat4& mvp) {
+    glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v);
+    const Mat4 model=identity();
+    if (modelLocation>=0) glUniformMatrix4fv(modelLocation,1,GL_FALSE,model.v);
+    if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
+    if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
+    if (cameraPositionLocation>=0)
+        glUniform3f(cameraPositionLocation,smoothedCameraEye.x,smoothedCameraEye.y,smoothedCameraEye.z);
+}
+void setMvpWithModel(const Mat4& mvp,const Mat4& model) {
+    setMvp(mvp);
+    if (modelLocation>=0) glUniformMatrix4fv(modelLocation,1,GL_FALSE,model.v);
+}
 void updateCamera(const nexus::VehicleState& state, float dt) {
     const Vec3 position{state.x,0.0f,state.z};
     const Vec3 forward=forwardVector(state.yaw);
@@ -1352,7 +1411,7 @@ void drawPlayer(const Mat4& vp,const nexus::PlayerState& player) {
     Mat4 model=rotationY(player.yaw);
     model.v[12]=player.x; model.v[13]=0.0f; model.v[14]=player.z;
     glUniform1i(useTextureLocation,0);
-    setMvp(multiply(vp,model));
+    setMvpWithModel(multiply(vp,model),model);
     glBindVertexArray(playerVao);
     glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(playerVertices.size()));
     glBindVertexArray(0);
@@ -1375,11 +1434,13 @@ void drawScene(const nexus::VehicleState& state,float steering,
             drawImportedCar(vp,state,0.0f);
         } else {
             glBindVertexArray(carVao);
-            setMvp(multiply(vp,carModelMatrix(state)));
+            const Mat4 carModel=carModelMatrix(state);
+            setMvpWithModel(multiply(vp,carModel),carModel);
             glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
             glBindVertexArray(wheelVao);
             for (int wheel=0;wheel<4;++wheel) {
-                setMvp(multiply(vp,wheelModelMatrix(state,wheel,0.0f)));
+                const Mat4 wheelModel=wheelModelMatrix(state,wheel,0.0f);
+                setMvpWithModel(multiply(vp,wheelModel),wheelModel);
                 glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
             }
         }
@@ -1409,12 +1470,13 @@ void drawScene(const nexus::VehicleState& state,float steering,
         } else {
             glUniform1i(useTextureLocation,0);
             glBindVertexArray(carVao);
-            setMvp(multiply(vp,carModelMatrix(visibleCar)));
+            const Mat4 carModel=carModelMatrix(visibleCar);
+            setMvpWithModel(multiply(vp,carModel),carModel);
             glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
             glBindVertexArray(wheelVao);
             for (int wheel=0;wheel<4;++wheel) {
-                const Mat4 wheelMvp=multiply(vp,wheelModelMatrix(visibleCar,wheel,visibleSteering*0.39f));
-                setMvp(wheelMvp);
+                const Mat4 wheelModel=wheelModelMatrix(visibleCar,wheel,visibleSteering*0.39f);
+                setMvpWithModel(multiply(vp,wheelModel),wheelModel);
                 glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
             }
         }
@@ -1480,10 +1542,14 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         return;
     }
     mvpLocation=glGetUniformLocation(program,"uMvp");
+    modelLocation=glGetUniformLocation(program,"uModel");
     useTextureLocation=glGetUniformLocation(program,"uUseBaseColorTexture");
     baseColorSamplerLocation=glGetUniformLocation(program,"uBaseColorTexture");
     graphicsQualityLocation=glGetUniformLocation(program,"uGraphicsQuality");
     presentPassLocation=glGetUniformLocation(program,"uPresentPass");
+    metallicLocation=glGetUniformLocation(program,"uMetallic");
+    roughnessLocation=glGetUniformLocation(program,"uRoughness");
+    cameraPositionLocation=glGetUniformLocation(program,"uCameraPosition");
     if (mvpLocation < 0) {
         LOGE("Required uMvp shader uniform was not found");
         destroyGpuResources();
@@ -1493,6 +1559,8 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     if (useTextureLocation>=0) glUniform1i(useTextureLocation,0);
     if (baseColorSamplerLocation>=0) glUniform1i(baseColorSamplerLocation,0);
     if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
+    if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
+    if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     {
