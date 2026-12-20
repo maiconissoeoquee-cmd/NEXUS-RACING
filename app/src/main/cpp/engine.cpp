@@ -61,6 +61,11 @@ GLint modelLocation = -1;
 GLint metallicLocation = -1;
 GLint roughnessLocation = -1;
 GLint cameraPositionLocation = -1;
+GLint sunDirectionLocation = -1;
+GLint ambientStrengthLocation = -1;
+GLint nightFactorLocation = -1;
+GLint fogColorLocation = -1;
+GLint fogDensityLocation = -1;
 AAssetManager* androidAssetManager = nullptr;
 nexus::assets::GltfAsset importedCarAsset;
 bool importedCarCpuReady = false;
@@ -91,6 +96,10 @@ float garageOrbitAngle = kPi;
 Vec3 smoothedCameraEye{};
 Vec3 smoothedCameraTarget{};
 float wheelRotationAngle = 0.0f;
+float worldDayNightTimeSeconds = 0.0f;
+float worldNightFactor = 0.0f;
+float worldAmbientStrength = 0.30f;
+Vec3 worldSunDirection{0.0f,1.0f,0.28f};
 bool paused = true;
 std::mutex stateMutex;
 nexus::VehicleState vehicleState;
@@ -868,7 +877,12 @@ uniform int uGraphicsQuality;
 uniform int uPresentPass;
 uniform float uMetallic;
 uniform float uRoughness;
+uniform float uAmbientStrength;
+uniform float uNightFactor;
+uniform float uFogDensity;
+uniform vec3 uSunDirection;
 uniform vec3 uCameraPosition;
+uniform vec3 uFogColor;
 out vec4 outColor;
 void main(){
     vec4 base=vec4(vColor,1.0);
@@ -880,7 +894,7 @@ void main(){
         normal=normalize(normal);
         if(!gl_FrontFacing) normal=-normal;
 
-        vec3 lightDirection=normalize(vec3(-0.35,0.82,0.45));
+        vec3 lightDirection=normalize(uSunDirection);
         vec3 viewDirection=normalize(uCameraPosition-vWorldPosition);
         vec3 halfVector=normalize(lightDirection+viewDirection);
         float nDotL=max(dot(normal,lightDirection),0.0);
@@ -892,9 +906,18 @@ void main(){
                            *(1.0-roughness*0.55)*nDotL;
         vec3 f0=mix(vec3(0.04),base.rgb,metallic);
         vec3 specular=f0*specularTerm;
-        vec3 diffuse=base.rgb*(1.0-metallic)*(0.28+0.72*nDotL);
+        vec3 diffuse=base.rgb*(1.0-metallic)*
+                     (uAmbientStrength+(1.0-uAmbientStrength)*nDotL);
         float fresnel=pow(1.0-nDotV,5.0);
         base.rgb=diffuse+specular+f0*fresnel*0.035;
+
+        float windowMask=step(0.055,base.b-base.r)*step(0.055,base.g-base.r)
+                         *step(base.r,0.24);
+        base.rgb+=windowMask*uNightFactor*vec3(0.12,0.09,0.045);
+
+        float cameraDistance=length(uCameraPosition-vWorldPosition);
+        float fog=1.0-exp(-uFogDensity*uFogDensity*cameraDistance*cameraDistance);
+        base.rgb=mix(base.rgb,uFogColor,clamp(fog,0.0,0.92));
 
         if(uGraphicsQuality>=3){
             float luma=dot(base.rgb,vec3(0.2126,0.7152,0.0722));
@@ -1109,6 +1132,8 @@ void destroyGpuResources() {
     graphicsQualityLocation = -1;
     presentPassLocation = -1;
     modelLocation = metallicLocation = roughnessLocation = cameraPositionLocation = -1;
+    sunDirectionLocation = ambientStrengthLocation = nightFactorLocation = -1;
+    fogColorLocation = fogDensityLocation = -1;
 }
 
 bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
@@ -1607,10 +1632,51 @@ void drawScene(const nexus::VehicleState& state,float steering,
     glBindVertexArray(0);
     drawDriftSmoke(vp,state);
 }
+Vec3 worldSkyColor() {
+    Vec3 day;
+    Vec3 night;
+    if (selectedMap==0) {
+        day={0.30f,0.50f,0.72f};
+        night={0.008f,0.014f,0.040f};
+    } else if (selectedMap==1) {
+        day={0.82f,0.54f,0.36f};
+        night={0.035f,0.025f,0.070f};
+    } else {
+        day={0.47f,0.66f,0.80f};
+        night={0.012f,0.026f,0.052f};
+    }
+    return add(scale(day,1.0f-worldNightFactor),scale(night,worldNightFactor));
+}
+
+void updateWorldLighting(float dt) {
+    worldDayNightTimeSeconds=std::fmod(worldDayNightTimeSeconds+std::max(0.0f,dt),600.0f);
+    const float phase=worldDayNightTimeSeconds*(2.0f*kPi/600.0f)+0.5f*kPi;
+    const float sunHeight=std::max(0.035f,std::sin(phase));
+    const float daylight=std::clamp((sunHeight-0.035f)/0.66f,0.0f,1.0f);
+    worldNightFactor=1.0f-daylight;
+    worldAmbientStrength=0.105f+0.205f*daylight;
+    worldSunDirection=normalize({std::cos(phase),sunHeight,0.28f});
+}
+
 void applyMapSky() {
-    if (selectedMap==0) glClearColor(0.025f,0.045f,0.10f,1.0f);
-    else if (selectedMap==1) glClearColor(0.78f,0.43f,0.25f,1.0f);
-    else glClearColor(0.43f,0.62f,0.78f,1.0f);
+    const Vec3 sky=worldSkyColor();
+    glClearColor(sky.x,sky.y,sky.z,1.0f);
+}
+
+void applyWorldLightingUniforms() {
+    if (sunDirectionLocation>=0)
+        glUniform3f(sunDirectionLocation,worldSunDirection.x,worldSunDirection.y,worldSunDirection.z);
+    if (ambientStrengthLocation>=0) glUniform1f(ambientStrengthLocation,worldAmbientStrength);
+    if (nightFactorLocation>=0) glUniform1f(nightFactorLocation,worldNightFactor);
+    if (fogColorLocation>=0) {
+        const Vec3 fog=worldSkyColor();
+        glUniform3f(fogColorLocation,fog.x,fog.y,fog.z);
+    }
+    if (fogDensityLocation>=0) {
+        const float densityByQuality[4]={0.00055f,0.00034f,0.00021f,0.00014f};
+        glUniform1f(fogDensityLocation,garagePreview?0.0f:
+                    densityByQuality[std::clamp(graphicsQuality,0,3)]);
+    }
 }
 
 void resetVehicleAtTrackStart() {
@@ -1671,6 +1737,11 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     metallicLocation=glGetUniformLocation(program,"uMetallic");
     roughnessLocation=glGetUniformLocation(program,"uRoughness");
     cameraPositionLocation=glGetUniformLocation(program,"uCameraPosition");
+    sunDirectionLocation=glGetUniformLocation(program,"uSunDirection");
+    ambientStrengthLocation=glGetUniformLocation(program,"uAmbientStrength");
+    nightFactorLocation=glGetUniformLocation(program,"uNightFactor");
+    fogColorLocation=glGetUniformLocation(program,"uFogColor");
+    fogDensityLocation=glGetUniformLocation(program,"uFogDensity");
     if (mvpLocation < 0) {
         LOGE("Required uMvp shader uniform was not found");
         destroyGpuResources();
@@ -1682,6 +1753,10 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
     if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
     if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
+    if (sunDirectionLocation>=0) glUniform3f(sunDirectionLocation,0.0f,1.0f,0.28f);
+    if (ambientStrengthLocation>=0) glUniform1f(ambientStrengthLocation,0.30f);
+    if (nightFactorLocation>=0) glUniform1f(nightFactorLocation,0.0f);
+    if (fogDensityLocation>=0) glUniform1f(fogDensityLocation,0.0f);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     {
@@ -1726,6 +1801,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     float dt=std::chrono::duration<float>(now-previousFrame).count();
     previousFrame=now;
     dt=std::clamp(dt,0.0f,0.05f);
+    updateWorldLighting(dt);
     nexus::VehicleState stateSnapshot;
     nexus::VehicleState parkedCarSnapshot;
     float steeringSnapshot=0.0f;
@@ -1807,6 +1883,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     glUseProgram(program);
     if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
     if (presentPassLocation>=0) glUniform1i(presentPassLocation,0);
+    applyWorldLightingUniforms();
     drawScene(stateSnapshot,steeringSnapshot,parkedCarSnapshot);
     if (offscreen && screenQuadVao!=0 && sceneColorTexture!=0) {
         glBindFramebuffer(GL_FRAMEBUFFER,0);
