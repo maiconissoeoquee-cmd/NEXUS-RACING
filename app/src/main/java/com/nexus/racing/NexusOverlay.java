@@ -952,7 +952,15 @@ final class NexusOverlay extends View {
                 if(inside(vehicleModeRect(),x,y)) listener.onEnterVehicle();
                 else if(inside(cameraRect(),x,y)) listener.onCameraToggle();
                 else if(inside(pauseRect(),x,y)){screen=PAUSE;listener.onPauseChanged(true);invalidate();return true;}
-                lastLookX=Float.NaN; listener.onPlayerInput(0.0f,0.0f,0.0f); return true;
+                if(action==MotionEvent.ACTION_POINTER_UP) {
+                    // Keep the other finger's movement/look input alive during multitouch.
+                    updatePlayerControls(event,index,true);
+                    invalidate();
+                    return true;
+                }
+                lastLookX=Float.NaN;
+                listener.onPlayerInput(0.0f,0.0f,0.0f);
+                return true;
             }
             if(action==MotionEvent.ACTION_CANCEL){lastLookX=Float.NaN;listener.onPlayerInput(0.0f,0.0f,0.0f);return true;}
             return true;
