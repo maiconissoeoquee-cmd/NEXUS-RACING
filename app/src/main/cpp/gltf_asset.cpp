@@ -1,6 +1,7 @@
 #define CGLTF_IMPLEMENTATION
 #include "third_party/cgltf.h"
 #include "gltf_asset.h"
+#include "asset_uri.h"
 
 #include <algorithm>
 #include <cmath>
@@ -203,6 +204,14 @@ void ReadImagesAndTextures(const cgltf_data* data, GltfAsset* output) {
                 cgltf_buffer_view_data(source.buffer_view));
             if (bytes && source.buffer_view->size>0)
                 image.bytes.assign(bytes,bytes+source.buffer_view->size);
+        } else if (source.uri && std::strncmp(source.uri,"data:",5)==0) {
+            std::string error;
+            std::string decodedMime;
+            if (!DecodeBase64DataUri(source.uri,&decodedMime,&image.bytes,&error)) {
+                image.bytes.clear();
+            } else if (image.mimeType.empty()) {
+                image.mimeType=decodedMime;
+            }
         }
         output->images.push_back(std::move(image));
     }

@@ -57,3 +57,8 @@ add_executable(weapon_system_tests weapon_system_tests.cpp ../../app/src/main/cp
 target_include_directories(weapon_system_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(weapon_system_tests PRIVATE -UNDEBUG)
 add_test(NAME weapon_system_tests COMMAND weapon_system_tests)
+
+add_executable(asset_uri_tests asset_uri_tests.cpp ../../app/src/main/cpp/asset_uri.cpp)
+target_include_directories(asset_uri_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(asset_uri_tests PRIVATE -UNDEBUG)
+add_test(NAME asset_uri_tests COMMAND asset_uri_tests)

@@ -7,6 +7,7 @@ add_library(nexus_engine SHARED
     track_world.cpp
     race_session.cpp
     gltf_asset.cpp
+    asset_uri.cpp
     gltf_texture.cpp
     player_controller.cpp
     traffic_signal.cpp
