@@ -79,8 +79,6 @@ float TrackLateralOffset(int trackId, float worldX, float worldZ) {
     return (worldX - sample.centerX) * normalScale;
 }
 
-} // namespace nexus
-
 bool ResolveCityBuildingCollision(float& worldX, float& worldZ) {
     if (!std::isfinite(worldX) || !std::isfinite(worldZ)) return false;
     const float progress = TrackProgressFromZ(worldZ);
