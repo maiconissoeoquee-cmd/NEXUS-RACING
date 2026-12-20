@@ -112,6 +112,7 @@ Vec3 smoothedCameraTarget{};
 float wheelRotationAngle = 0.0f;
 float worldDayNightTimeSeconds = 0.0f;
 float worldNightFactor = 0.0f;
+float cityWalkerPhase = 0.0f;
 float worldAmbientStrength = 0.30f;
 Vec3 worldSunDirection{0.0f,1.0f,0.28f};
 struct CityTrafficAgent { float progress=0.0f; float speed=0.0f; float lane=0.0f; int direction=1; };
@@ -428,6 +429,7 @@ void resetCityAgents() {
 
 void updateCityAgents(float dt) {
     if (!cityAgentsInitialized) resetCityAgents();
+    cityWalkerPhase=std::remainder(cityWalkerPhase+dt*5.0f,2.0f*kPi);
     for (CityTrafficAgent& agent:cityTraffic) {
         agent.progress+=static_cast<float>(agent.direction)*agent.speed*dt;
         if (agent.progress<0.0f) agent.progress+=nexus::kTrackLengthMeters;
@@ -463,6 +465,19 @@ void resolveCityTrafficCollision(nexus::VehicleState& state) {
         state.lateralSpeed*=0.42f;
         state.collisionImpulse=std::max(state.collisionImpulse,4.0f);
         state.collided=true;
+    }
+}
+void resolveCityTrafficCollision(nexus::PlayerState& state) {
+    for (const CityTrafficAgent& agent:cityTraffic) {
+        const Vec3 position=cityAgentPosition(agent.progress,agent.lane);
+        float dx=state.x-position.x;
+        float dz=state.z-position.z;
+        const float distanceSquared=dx*dx+dz*dz;
+        if (distanceSquared>=3.6f) continue;
+        const float distance=std::sqrt(std::max(0.0001f,distanceSquared));
+        state.x+=(dx/distance)*0.16f;
+        state.z+=(dz/distance)*0.16f;
+        state.speed*=0.28f;
     }
 }
 void resolveCityPedestrianCollision(nexus::PlayerState& state) {
@@ -2125,7 +2140,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                     uploadVertices(playerVbo,playerVertices,GL_DYNAMIC_DRAW);
                     updateCityAgents(dt);
                     resolveCityPedestrianCollision(playerState);
-                    resolveCityTrafficCollision(vehicleState);
+                    resolveCityTrafficCollision(playerState);
                 } else if (!playerOnFoot) {
                 nexus::TrackBounds trackBounds;
                 const bool cityFreeRoam=selectedMap==0 &&
@@ -2146,6 +2161,8 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                 nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt,trackBounds);
                 if (cityFreeRoam) {
                     updateCityAgents(dt);
+                    buildPlayerMesh(playerVertices,cityWalkerPhase);
+                    uploadVertices(playerVbo,playerVertices,GL_DYNAMIC_DRAW);
                     resolveCityTrafficCollision(vehicleState);
                 }
                 bool lapCompleted=false;
