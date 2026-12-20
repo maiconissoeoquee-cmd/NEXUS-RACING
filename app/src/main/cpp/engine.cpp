@@ -114,6 +114,13 @@ float worldDayNightTimeSeconds = 0.0f;
 float worldNightFactor = 0.0f;
 float worldAmbientStrength = 0.30f;
 Vec3 worldSunDirection{0.0f,1.0f,0.28f};
+struct CityTrafficAgent { float progress=0.0f; float speed=0.0f; float lane=0.0f; int direction=1; };
+struct CityPedestrianAgent { float progress=0.0f; float speed=0.0f; float lateral=0.0f; int direction=1; };
+constexpr int kCityTrafficCount=8;
+constexpr int kCityPedestrianCount=8;
+std::array<CityTrafficAgent,kCityTrafficCount> cityTraffic{};
+std::array<CityPedestrianAgent,kCityPedestrianCount> cityPedestrians{};
+bool cityAgentsInitialized=false;
 bool paused = true;
 std::mutex stateMutex;
 nexus::VehicleState vehicleState;
@@ -399,6 +406,78 @@ Vec3 trackPoint(int trackId, float progress, float lateral, float y) {
     const nexus::TrackSample sample=nexus::SampleTrack(trackId,routeProgress);
     const Vec3 right=trackRight(trackId,routeProgress);
     return {sample.centerX+right.x*lateral,y,-progress+right.z*lateral};
+}
+
+void resetCityAgents() {
+    for (int i=0;i<kCityTrafficCount;++i) {
+        CityTrafficAgent& agent=cityTraffic[static_cast<std::size_t>(i)];
+        agent.progress=55.0f+static_cast<float>(i)*73.0f;
+        agent.direction=(i%2==0)?1:-1;
+        agent.lane=(agent.direction>0)?-3.8f:3.8f;
+        agent.speed=7.0f+static_cast<float>((i*3)%5)*1.35f;
+    }
+    for (int i=0;i<kCityPedestrianCount;++i) {
+        CityPedestrianAgent& agent=cityPedestrians[static_cast<std::size_t>(i)];
+        agent.progress=30.0f+static_cast<float>(i)*62.0f;
+        agent.direction=((i/2)%2==0)?1:-1;
+        agent.lateral=(i%2==0)?-45.0f:45.0f;
+        agent.speed=0.65f+static_cast<float>(i%4)*0.12f;
+    }
+    cityAgentsInitialized=true;
+}
+
+void updateCityAgents(float dt) {
+    if (!cityAgentsInitialized) resetCityAgents();
+    for (CityTrafficAgent& agent:cityTraffic) {
+        agent.progress+=static_cast<float>(agent.direction)*agent.speed*dt;
+        if (agent.progress<0.0f) agent.progress+=nexus::kTrackLengthMeters;
+        if (agent.progress>=nexus::kTrackLengthMeters) agent.progress-=nexus::kTrackLengthMeters;
+    }
+    for (CityPedestrianAgent& agent:cityPedestrians) {
+        agent.progress+=static_cast<float>(agent.direction)*agent.speed*dt;
+        if (agent.progress<0.0f) agent.progress+=nexus::kTrackLengthMeters;
+        if (agent.progress>=nexus::kTrackLengthMeters) agent.progress-=nexus::kTrackLengthMeters;
+    }
+}
+
+Vec3 cityAgentPosition(float progress,float lateral) {
+    return trackPoint(0,progress,lateral,0.04f);
+}
+float cityAgentYaw(float progress,int direction) {
+    const nexus::TrackSample sample=nexus::SampleTrack(0,progress);
+    const float forwardYaw=std::atan(sample.centerSlopePerProgress);
+    return forwardYaw+(direction<0?kPi:0.0f);
+}
+void resolveCityTrafficCollision(nexus::VehicleState& state) {
+    for (const CityTrafficAgent& agent:cityTraffic) {
+        const Vec3 position=cityAgentPosition(agent.progress,agent.lane);
+        float dx=state.x-position.x;
+        float dz=state.z-position.z;
+        const float distanceSquared=dx*dx+dz*dz;
+        if (distanceSquared>=7.0f) continue;
+        const float distance=std::sqrt(std::max(0.0001f,distanceSquared));
+        dx/=distance; dz/=distance;
+        state.x+=dx*0.12f;
+        state.z+=dz*0.12f;
+        state.speed*=0.58f;
+        state.lateralSpeed*=0.42f;
+        state.collisionImpulse=std::max(state.collisionImpulse,4.0f);
+        state.collided=true;
+    }
+}
+void resolveCityPedestrianCollision(nexus::PlayerState& state) {
+    for (const CityPedestrianAgent& agent:cityPedestrians) {
+        const Vec3 position=cityAgentPosition(agent.progress,agent.lateral);
+        float dx=state.x-position.x;
+        float dz=state.z-position.z;
+        const float distanceSquared=dx*dx+dz*dz;
+        if (distanceSquared>=1.45f) continue;
+        const float distance=std::sqrt(std::max(0.0001f,distanceSquared));
+        dx/=distance; dz/=distance;
+        state.x+=dx*0.14f;
+        state.z+=dz*0.14f;
+        state.speed*=0.35f;
+    }
 }
 float terrainHeight(int trackId, float progress, float lateral) {
     const float distance=std::fabs(lateral);
@@ -1820,6 +1899,38 @@ void drawScene(const nexus::VehicleState& state,float steering,
             }
         }
     }
+    if (selectedMap==0 && raceSession.phase==nexus::RacePhase::FreeDrive) {
+        // Eight low-poly AI cars share the vehicle mesh and follow both boulevard lanes.
+        glBindVertexArray(carVao);
+        for (const CityTrafficAgent& agent:cityTraffic) {
+            const Vec3 position=cityAgentPosition(agent.progress,agent.lane);
+            nexus::VehicleState trafficState;
+            trafficState.x=position.x;
+            trafficState.z=position.z;
+            trafficState.yaw=cityAgentYaw(agent.progress,agent.direction);
+            trafficState.speed=agent.speed;
+            const Mat4 trafficModel=carModelMatrix(trafficState);
+            setMvpWithModel(multiply(vp,trafficModel),trafficModel);
+            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
+            glBindVertexArray(wheelVao);
+            for (int wheel=0;wheel<4;++wheel) {
+                const Mat4 wheelModel=wheelModelMatrix(trafficState,wheel,0.0f);
+                setMvpWithModel(multiply(vp,wheelModel),wheelModel);
+                glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
+            }
+            glBindVertexArray(carVao);
+        }
+
+        // Pedestrians walk along both sidewalks in short deterministic routes.
+        for (const CityPedestrianAgent& agent:cityPedestrians) {
+            const Vec3 position=cityAgentPosition(agent.progress,agent.lateral);
+            nexus::PlayerState pedestrian;
+            pedestrian.x=position.x;
+            pedestrian.z=position.z;
+            pedestrian.yaw=cityAgentYaw(agent.progress,agent.direction);
+            drawPlayer(vp,pedestrian);
+        }
+    }
     if(playerOnFoot) drawPlayer(vp,playerState);
     glUniform1i(useTextureLocation,0);
     glBindVertexArray(0);
@@ -1961,6 +2072,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     }
     loadImportedCarCpu(selectedVehicle);
     loadCityAssetsCpu();
+    resetCityAgents();
     buildCar();
     buildWheelMesh();
     buildPlayerMesh(playerVertices,0.0f);
@@ -2011,6 +2123,9 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                     playerInput.lookDelta=0.0f;
                     buildPlayerMesh(playerVertices,playerState.walkPhase);
                     uploadVertices(playerVbo,playerVertices,GL_DYNAMIC_DRAW);
+                    updateCityAgents(dt);
+                    resolveCityPedestrianCollision(playerState);
+                    resolveCityTrafficCollision(vehicleState);
                 } else if (!playerOnFoot) {
                 nexus::TrackBounds trackBounds;
                 const bool cityFreeRoam=selectedMap==0 &&
@@ -2029,6 +2144,10 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                         nexus::GetTrackDefinition(selectedMap).roadHalfWidthMeters;
                 }
                 nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt,trackBounds);
+                if (cityFreeRoam) {
+                    updateCityAgents(dt);
+                    resolveCityTrafficCollision(vehicleState);
+                }
                 bool lapCompleted=false;
                 if (!cityFreeRoam && vehicleState.z <= -nexus::kTrackLengthMeters) {
                     const nexus::TrackSample start=nexus::SampleTrack(selectedMap,0.0f);
