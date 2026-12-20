@@ -39,3 +39,11 @@ add_executable(gltf_texture_tests gltf_texture_tests.cpp ../../app/src/main/cpp/
 target_include_directories(gltf_texture_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(gltf_texture_tests PRIVATE -UNDEBUG)
 add_test(NAME gltf_texture_tests COMMAND gltf_texture_tests)
+
+add_executable(player_controller_tests
+    player_controller_tests.cpp
+    ../../app/src/main/cpp/player_controller.cpp
+    ../../app/src/main/cpp/track_world.cpp)
+target_include_directories(player_controller_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(player_controller_tests PRIVATE -UNDEBUG)
+add_test(NAME player_controller_tests COMMAND player_controller_tests)
