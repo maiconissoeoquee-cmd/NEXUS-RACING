@@ -13,4 +13,5 @@ target_compile_options(nexus_engine PRIVATE -Wall -Wextra -Werror=return-type)
 
 find_library(log-lib log)
 find_library(gles-lib GLESv3)
-target_link_libraries(nexus_engine ${log-lib} ${gles-lib})
+find_library(android-lib android)
+target_link_libraries(nexus_engine ${log-lib} ${gles-lib} ${android-lib})

@@ -76,3 +76,6 @@ The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src
 
 
 The GLB CPU importer also preserves embedded images and maps base-color texture references. The gltf_texture module decodes image bytes to RGBA using upstream stb_image v2.34; GPU texture upload and live material rendering remain pending.
+
+
+The Android renderer can now load an optional detailed vehicle from app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb. The binary asset is not yet bundled in the repository, so the procedural car remains the current runtime fallback until packaging and device validation are complete.

@@ -52,3 +52,10 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 - [x] Preserve embedded image bytes and texture/image relationships during GLB CPU import.
 - [x] Add a host-testable RGBA image decoder.
 - [ ] Upload decoded textures to OpenGL ES and render imported materials in the driving scene.
+
+
+## Android asset bridge foundation
+
+- [x] Wire Java AssetManager to native renderer.
+- [x] Add optional GLB mesh and base-color texture GPU upload, with procedural fallback and GL context-loss cleanup.
+- [ ] Package the optimized licensed Lamborghini GLB at the documented asset path, verify alignment on a device, and add node-based wheel animation and physically based material lighting.

@@ -69,3 +69,8 @@ The CPU-side GLB importer uses upstream cgltf 1.15 in app/src/main/cpp/third_par
 ## Embedded images
 
 GLB CPU import also retains embedded image bytes and texture/image mapping. The gltf_texture module decodes supported images to RGBA using stb_image, with the upstream public-domain header and notice retained. GPU texture uploads and material shader binding are not yet wired into the live renderer.
+
+
+## Android asset delivery
+
+NativeRenderer retains the Java AssetManager and passes it to native code before GLSurfaceView startup. The renderer optionally loads the detailed primary vehicle from the app assets directory, creates indexed GL buffers and base-color textures, and falls back to the procedural vehicle when the model is not packaged or cannot be loaded. GPU objects are rebuilt after EGL context recreation from the retained CPU scene data.

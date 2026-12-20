@@ -1,6 +1,10 @@
 #include <jni.h>
 #include <GLES3/gl3.h>
 #include <android/log.h>
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
+#include <cstdint>
+#include <string>
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -13,6 +17,8 @@
 #include "vehicle_physics.h"
 #include "track_world.h"
 #include "race_session.h"
+#include "gltf_asset.h"
+#include "gltf_texture.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
@@ -22,6 +28,8 @@ constexpr float kPi = 3.14159265358979323846f;
 struct Vec3 { float x, y, z; };
 struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
+struct ImportedVertex { float x,y,z,r,g,b,u,v; };
+struct ImportedGpuMesh { GLuint vao=0,vbo=0,ebo=0,texture=0; GLsizei indexCount=0; };
 
 GLuint program = 0;
 constexpr int kWorldChunkSlots = 10;
@@ -31,6 +39,14 @@ GLuint carVao = 0, carVbo = 0;
 GLuint wheelVao = 0, wheelVbo = 0;
 GLuint smokeVao = 0, smokeVbo = 0;
 GLint mvpLocation = -1;
+GLint useTextureLocation = -1;
+GLint baseColorSamplerLocation = -1;
+AAssetManager* androidAssetManager = nullptr;
+nexus::assets::GltfAsset importedCarAsset;
+bool importedCarCpuReady = false;
+bool importedCarLoadAttempted = false;
+std::vector<ImportedGpuMesh> importedCarGpuMeshes;
+std::vector<GLuint> importedImageTextures;
 int surfaceWidth = 1;
 int surfaceHeight = 1;
 int selectedMap = 0;
@@ -49,6 +65,9 @@ nexus::RaceSession raceSession;
 std::vector<Vertex> carVertices;
 std::vector<Vertex> wheelVertices;
 std::chrono::steady_clock::time_point previousFrame;
+
+void destroyImportedCarGpu();
+void setMvp(const Mat4& mvp);
 
 Vec3 add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
@@ -552,15 +571,20 @@ GLuint compileShader(GLenum type, const char* source) {
 const char* vertexShaderSource=R"GLSL(#version 300 es
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec3 aColor;
+layout(location=2) in vec2 aUv;
 uniform mat4 uMvp;
 out vec3 vColor;
-void main(){ vColor=aColor; gl_Position=uMvp*vec4(aPosition,1.0); }
+out vec2 vUv;
+void main(){ vColor=aColor; vUv=aUv; gl_Position=uMvp*vec4(aPosition,1.0); }
 )GLSL";
 const char* fragmentShaderSource=R"GLSL(#version 300 es
 precision mediump float;
 in vec3 vColor;
+in vec2 vUv;
+uniform sampler2D uBaseColorTexture;
+uniform int uUseBaseColorTexture;
 out vec4 outColor;
-void main(){ outColor=vec4(vColor,1.0); }
+void main(){ vec4 base=vec4(vColor,1.0); if(uUseBaseColorTexture==1) base*=texture(uBaseColorTexture,vUv); outColor=base; }
 )GLSL";
 void uploadVertices(GLuint buffer, const std::vector<Vertex>& vertices, GLenum usage) {
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -656,11 +680,193 @@ void destroyGpuResources() {
     if (carVbo) glDeleteBuffers(1, &carVbo);
     if (wheelVbo) glDeleteBuffers(1, &wheelVbo);
     if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
+    destroyImportedCarGpu();
     if (program) glDeleteProgram(program);
     carVao = wheelVao = smokeVao = 0;
     carVbo = wheelVbo = smokeVbo = 0;
     program = 0;
     mvpLocation = -1;
+    useTextureLocation = -1;
+    baseColorSamplerLocation = -1;
+}
+
+bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
+    if (!androidAssetManager || !path || !bytes) return false;
+    AAsset* asset=AAssetManager_open(androidAssetManager,path,AASSET_MODE_BUFFER);
+    if (!asset) return false;
+    const off64_t length=AAsset_getLength64(asset);
+    if (length<=0 || length>128LL*1024LL*1024LL) {
+        AAsset_close(asset);
+        LOGE("Asset has invalid or excessive size: %s",path);
+        return false;
+    }
+    bytes->assign(static_cast<std::size_t>(length),0);
+    std::size_t offset=0;
+    while (offset<bytes->size()) {
+        const int read=AAsset_read(asset,bytes->data()+offset,bytes->size()-offset);
+        if (read<=0) {
+            AAsset_close(asset);
+            bytes->clear();
+            LOGE("Asset read failed: %s",path);
+            return false;
+        }
+        offset+=static_cast<std::size_t>(read);
+    }
+    AAsset_close(asset);
+    return true;
+}
+
+void loadImportedCarCpu() {
+    if (importedCarLoadAttempted) return;
+    importedCarLoadAttempted=true;
+    std::vector<std::uint8_t> bytes;
+    constexpr const char* kCarAsset="models/lamborghini_centenario_lp-770_interior_sdc.glb";
+    if (!readAndroidAsset(kCarAsset,&bytes)) {
+        LOGI("Detailed car asset not packaged yet; using procedural vehicle fallback");
+        return;
+    }
+    std::string error;
+    if (!nexus::assets::LoadGlbFromMemory(bytes.data(),bytes.size(),&importedCarAsset,&error)) {
+        LOGE("Detailed car GLB rejected: %s",error.c_str());
+        return;
+    }
+    importedCarCpuReady=true;
+    LOGI("Detailed car GLB parsed: %zu primitives, %zu materials, %zu embedded images",
+         importedCarAsset.primitives.size(),importedCarAsset.materials.size(),
+         importedCarAsset.images.size());
+}
+
+void destroyImportedCarGpu() {
+    for (ImportedGpuMesh& mesh:importedCarGpuMeshes) {
+        if (mesh.vao) glDeleteVertexArrays(1,&mesh.vao);
+        if (mesh.vbo) glDeleteBuffers(1,&mesh.vbo);
+        if (mesh.ebo) glDeleteBuffers(1,&mesh.ebo);
+    }
+    importedCarGpuMeshes.clear();
+    for (GLuint& texture:importedImageTextures) {
+        if (texture) glDeleteTextures(1,&texture);
+        texture=0;
+    }
+    importedImageTextures.clear();
+}
+
+bool uploadImportedCarGpu() {
+    if (!importedCarCpuReady || !importedCarGpuMeshes.empty()) return importedCarCpuReady;
+    importedImageTextures.assign(importedCarAsset.images.size(),0);
+    for (std::size_t i=0;i<importedCarAsset.images.size();++i) {
+        const auto& image=importedCarAsset.images[i];
+        if (image.bytes.empty()) continue;
+        nexus::assets::DecodedImage decoded;
+        std::string error;
+        if (!nexus::assets::DecodeImageRgba(image.bytes.data(),image.bytes.size(),&decoded,&error)) {
+            LOGE("Skipping unsupported car texture %zu: %s",i,error.c_str());
+            continue;
+        }
+        GLuint texture=0;
+        glGenTextures(1,&texture);
+        if (!texture) continue;
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,decoded.width,decoded.height,0,
+                     GL_RGBA,GL_UNSIGNED_BYTE,decoded.rgba.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+        if (glGetError()!=GL_NO_ERROR) {
+            glDeleteTextures(1,&texture);
+            continue;
+        }
+        importedImageTextures[i]=texture;
+    }
+    for (const auto& primitive:importedCarAsset.primitives) {
+        if (primitive.vertices.empty() || primitive.indices.empty() ||
+            primitive.indices.size()>static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+            destroyImportedCarGpu();
+            LOGE("Skipping detailed car: invalid primitive buffers");
+            return false;
+        }
+        float color[4]={0.72f,0.74f,0.78f,1.0f};
+        GLuint texture=0;
+        if (primitive.materialIndex<importedCarAsset.materials.size()) {
+            const auto& material=importedCarAsset.materials[primitive.materialIndex];
+            color[0]=material.baseColor[0];
+            color[1]=material.baseColor[1];
+            color[2]=material.baseColor[2];
+            color[3]=material.baseColor[3];
+            if (material.baseColorTexture>=0 &&
+                static_cast<std::size_t>(material.baseColorTexture)<importedCarAsset.textures.size()) {
+                const int imageIndex=importedCarAsset.textures[static_cast<std::size_t>(material.baseColorTexture)].imageIndex;
+                if (imageIndex>=0 && static_cast<std::size_t>(imageIndex)<importedImageTextures.size())
+                    texture=importedImageTextures[static_cast<std::size_t>(imageIndex)];
+            }
+        }
+        std::vector<ImportedVertex> vertices;
+        vertices.reserve(primitive.vertices.size());
+        for (const auto& source:primitive.vertices) {
+            vertices.push_back({source.position[0],source.position[1],source.position[2],
+                                color[0],color[1],color[2],source.uv0[0],source.uv0[1]});
+        }
+        ImportedGpuMesh mesh;
+        mesh.texture=texture;
+        mesh.indexCount=static_cast<GLsizei>(primitive.indices.size());
+        glGenVertexArrays(1,&mesh.vao);
+        glGenBuffers(1,&mesh.vbo);
+        glGenBuffers(1,&mesh.ebo);
+        if (!mesh.vao || !mesh.vbo || !mesh.ebo) {
+            if (mesh.vao) glDeleteVertexArrays(1,&mesh.vao);
+            if (mesh.vbo) glDeleteBuffers(1,&mesh.vbo);
+            if (mesh.ebo) glDeleteBuffers(1,&mesh.ebo);
+            destroyImportedCarGpu();
+            return false;
+        }
+        glBindVertexArray(mesh.vao);
+        glBindBuffer(GL_ARRAY_BUFFER,mesh.vbo);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(vertices.size()*sizeof(ImportedVertex)),
+                     vertices.data(),GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,mesh.ebo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(primitive.indices.size()*sizeof(std::uint32_t)),
+                     primitive.indices.data(),GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(0));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(3*sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(6*sizeof(float)));
+        glBindVertexArray(0);
+        if (glGetError()!=GL_NO_ERROR) {
+            glDeleteVertexArrays(1,&mesh.vao);
+            glDeleteBuffers(1,&mesh.vbo);
+            glDeleteBuffers(1,&mesh.ebo);
+            destroyImportedCarGpu();
+            LOGE("GPU upload failed for detailed car primitive");
+            return false;
+        }
+        importedCarGpuMeshes.push_back(mesh);
+    }
+    LOGI("Detailed car GPU upload complete: %zu mesh primitives",importedCarGpuMeshes.size());
+    return !importedCarGpuMeshes.empty();
+}
+
+void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state) {
+    const Mat4 mvp=multiply(vp,carModelMatrix(state));
+    glUniform1i(useTextureLocation,0);
+    for (const ImportedGpuMesh& mesh:importedCarGpuMeshes) {
+        if (!mesh.vao) continue;
+        if (mesh.texture) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D,mesh.texture);
+            glUniform1i(useTextureLocation,1);
+        } else {
+            glUniform1i(useTextureLocation,0);
+        }
+        setMvp(mvp);
+        glBindVertexArray(mesh.vao);
+        glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
+    }
+    glUniform1i(useTextureLocation,0);
+    glBindVertexArray(0);
 }
 
 void setMvp(const Mat4& mvp) { glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v); }
@@ -736,18 +942,22 @@ void drawScene(const nexus::VehicleState& state, float steering) {
     }
 
     if (cameraMode!=2) {
-        glBindVertexArray(carVao);
-        setMvp(multiply(vp,carModelMatrix(state)));
-        glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
-
-        glBindVertexArray(wheelVao);
-        for (int wheel=0;wheel<4;++wheel) {
-            const Mat4 wheelMvp=multiply(vp,wheelModelMatrix(state,wheel,
-                steering*0.39f));
-            setMvp(wheelMvp);
-            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
+        if (selectedVehicle==0 && !importedCarGpuMeshes.empty()) {
+            drawImportedCar(vp,state);
+        } else {
+            glUniform1i(useTextureLocation,0);
+            glBindVertexArray(carVao);
+            setMvp(multiply(vp,carModelMatrix(state)));
+            glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
+            glBindVertexArray(wheelVao);
+            for (int wheel=0;wheel<4;++wheel) {
+                const Mat4 wheelMvp=multiply(vp,wheelModelMatrix(state,wheel,steering*0.39f));
+                setMvp(wheelMvp);
+                glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
+            }
         }
     }
+    glUniform1i(useTextureLocation,0);
     glBindVertexArray(0);
     drawDriftSmoke(vp,state);
 }
@@ -768,6 +978,11 @@ void resetVehicleAtTrackStart() {
 }
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetAssetManager(JNIEnv* env,jclass,jobject manager) {
+    androidAssetManager=manager ? AAssetManager_fromJava(env,manager) : nullptr;
+    if (!androidAssetManager) LOGE("Android AssetManager bridge unavailable");
+}
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     // onSurfaceCreated can run again after EGL context loss; rebuild all GL objects.
@@ -802,11 +1017,16 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         return;
     }
     mvpLocation=glGetUniformLocation(program,"uMvp");
+    useTextureLocation=glGetUniformLocation(program,"uUseBaseColorTexture");
+    baseColorSamplerLocation=glGetUniformLocation(program,"uBaseColorTexture");
     if (mvpLocation < 0) {
         LOGE("Required uMvp shader uniform was not found");
         destroyGpuResources();
         return;
     }
+    glUseProgram(program);
+    if (useTextureLocation>=0) glUniform1i(useTextureLocation,0);
+    if (baseColorSamplerLocation>=0) glUniform1i(baseColorSamplerLocation,0);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     {
@@ -815,6 +1035,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         completedLaps=0;
         raceSession=nexus::RaceSession{};
     }
+    loadImportedCarCpu();
     buildCar();
     buildWheelMesh();
     if (!createMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||
@@ -825,6 +1046,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         destroyGpuResources();
         return;
     }
+    uploadImportedCarGpu();
     applyMapSky();
     previousFrame=std::chrono::steady_clock::now();
     LOGI("NEXUS Racing 3D scene initialized");
@@ -944,6 +1166,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
         vehicleState.collisionImpulse=0.0f;
         vehicleState.collided=false;
     }
+    loadImportedCarCpu();
     buildCar();
     buildWheelMesh();
     if (!updateMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||

@@ -9,7 +9,7 @@ final class GameSurface extends GLSurfaceView {
     GameSurface(Context context) {
         super(context);
         setEGLContextClientVersion(3);
-        renderer = new NativeRenderer();
+        renderer = new NativeRenderer(context.getAssets());
         setRenderer(renderer);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         setPreserveEGLContextOnPause(true);

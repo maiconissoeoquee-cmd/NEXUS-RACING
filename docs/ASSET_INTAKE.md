@@ -52,3 +52,11 @@ The GLB parser is in app/src/main/cpp/gltf_asset.* and its upstream dependency/l
 - [x] GLB CPU import preserves embedded image bytes, MIME types, texture-to-image mapping, and base-color texture references.
 - [x] Vendor stb_image v2.34 (public domain) and add a bounds-checked RGBA decoder with host tests.
 - [ ] Connect decoded textures to Android OpenGL ES 3.0 GPU resources and the vehicle material shader.
+
+
+## Android runtime bridge
+
+- [x] Java passes a retained Android AssetManager handle into native code before the GL surface starts.
+- [x] Native code looks for the primary car at app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb, reads it with a 128 MiB asset-size guard, parses it through cgltf, decodes embedded images, uploads indexed mesh buffers and base-color textures, and draws it in vehicle slot 0.
+- [x] The current procedural vehicle remains the fallback whenever the GLB is absent or fails parsing/upload. EGL context recreation releases GPU buffers/textures and re-uploads from retained CPU data.
+- [ ] The uploaded user GLB is not yet committed under that Android assets path; until the binary is packaged, the game will continue to show the procedural fallback. Android SDK/emulator verification is still required.
