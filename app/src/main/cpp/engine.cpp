@@ -19,6 +19,7 @@
 #include "race_session.h"
 #include "gltf_asset.h"
 #include "gltf_texture.h"
+#include "player_controller.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
@@ -89,6 +90,11 @@ std::mutex stateMutex;
 nexus::VehicleState vehicleState;
 nexus::DriveInput driveInput;
 nexus::RaceSession raceSession;
+nexus::PlayerState playerState;
+nexus::PlayerInput playerInput;
+bool playerOnFoot=false;
+std::vector<Vertex> playerVertices;
+GLuint playerVao=0, playerVbo=0;
 std::vector<Vertex> carVertices;
 std::vector<Vertex> wheelVertices;
 std::vector<Vertex> garageFloorVertices;
@@ -225,6 +231,19 @@ void box(std::vector<Vertex>& out, Vec3 center, Vec3 size,
     quad(out,p[3],p[2],p[6],p[7],r,g,blue);
     quad(out,p[4],p[5],p[1],p[0],r,g,blue);
 }
+void buildPlayerMesh(std::vector<Vertex>& out,float phase) {
+    out.clear();
+    const float swing=std::sin(phase)*0.20f;
+    const float armSwing=-swing*0.72f;
+    // Placeholder mesh; the humanoid GLB and authored animations are still pending.
+    box(out,{0.0f,1.12f,0.0f},{0.58f,0.74f,0.30f},0.055f,0.18f,0.58f);
+    box(out,{0.0f,1.70f,0.0f},{0.36f,0.38f,0.34f},0.72f,0.50f,0.34f);
+    box(out,{-0.39f,1.12f,armSwing},{0.18f,0.60f,0.20f},0.72f,0.50f,0.34f);
+    box(out,{0.39f,1.12f,-armSwing},{0.18f,0.60f,0.20f},0.72f,0.50f,0.34f);
+    box(out,{-0.16f,0.39f,-swing},{0.22f,0.70f,0.24f},0.10f,0.12f,0.17f);
+    box(out,{0.16f,0.39f,swing},{0.22f,0.70f,0.24f},0.10f,0.12f,0.17f);
+}
+
 void buildGaragePlatform(std::vector<Vertex>& out) {
     out.clear();
     box(out,{0.0f,-0.18f,0.0f},{18.0f,0.30f,18.0f},0.055f,0.070f,0.090f);
@@ -864,7 +883,9 @@ void destroyGpuResources() {
     if (wheelVao) glDeleteVertexArrays(1, &wheelVao);
     if (smokeVao) glDeleteVertexArrays(1, &smokeVao);
     if (garagePlatformVao) glDeleteVertexArrays(1, &garagePlatformVao);
+    if (playerVao) glDeleteVertexArrays(1, &playerVao);
     if (carVbo) glDeleteBuffers(1, &carVbo);
+    if (playerVbo) glDeleteBuffers(1, &playerVbo);
     if (wheelVbo) glDeleteBuffers(1, &wheelVbo);
     if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
     if (garagePlatformVbo) glDeleteBuffers(1, &garagePlatformVbo);
@@ -873,6 +894,7 @@ void destroyGpuResources() {
     carVao = wheelVao = smokeVao = 0;
     carVbo = wheelVbo = smokeVbo = 0;
     garagePlatformVao = garagePlatformVbo = 0;
+    playerVao = playerVbo = 0;
     program = 0;
     mvpLocation = -1;
     useTextureLocation = -1;
@@ -1190,7 +1212,10 @@ void updateCamera(const nexus::VehicleState& state, float dt) {
     const Vec3 forward=forwardVector(state.yaw);
     const Vec3 right=rightVector(state.yaw);
     Vec3 desiredEye, desiredTarget;
-    if (cameraMode==2) {
+    if (playerOnFoot) {
+        desiredEye=add(position,add(scale(forward,-5.4f),{0.0f,2.65f,0.0f}));
+        desiredTarget=add(position,add(scale(forward,3.2f),{0.0f,1.15f,0.0f}));
+    } else if (cameraMode==2) {
         desiredEye=add(position,add(scale(forward,0.38f),{0.0f,1.30f,0.0f}));
         desiredTarget=add(desiredEye,add(scale(forward,26.0f),{0.0f,-0.03f,0.0f}));
     } else {
@@ -1273,7 +1298,18 @@ void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
     glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(smoke.size()));
     glBindVertexArray(0);
 }
-void drawScene(const nexus::VehicleState& state, float steering) {
+void drawPlayer(const Mat4& vp,const nexus::PlayerState& player) {
+    Mat4 model=rotationY(player.yaw);
+    model.v[12]=player.x; model.v[13]=0.0f; model.v[14]=player.z;
+    glUniform1i(useTextureLocation,0);
+    setMvp(multiply(vp,model));
+    glBindVertexArray(playerVao);
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(playerVertices.size()));
+    glBindVertexArray(0);
+}
+
+void drawScene(const nexus::VehicleState& state,float steering,
+               const nexus::VehicleState& parkedCar) {
     const Mat4 vp=viewProjection(state);
     if (garagePreview) {
         glUniform1i(useTextureLocation,0);
@@ -1314,23 +1350,26 @@ void drawScene(const nexus::VehicleState& state, float steering) {
         glDrawArrays(GL_TRIANGLES,0,chunk.vertexCount);
     }
 
+    const nexus::VehicleState& visibleCar=playerOnFoot?parkedCar:state;
+    const float visibleSteering=playerOnFoot?0.0f:steering;
     if (cameraMode!=2) {
         if (selectedVehicle<kImportedCarCount &&
             importedCarVehicleId==selectedVehicle && !importedCarGpuMeshes.empty()) {
-            drawImportedCar(vp,state,steering);
+            drawImportedCar(vp,visibleCar,visibleSteering);
         } else {
             glUniform1i(useTextureLocation,0);
             glBindVertexArray(carVao);
-            setMvp(multiply(vp,carModelMatrix(state)));
+            setMvp(multiply(vp,carModelMatrix(visibleCar)));
             glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(carVertices.size()));
             glBindVertexArray(wheelVao);
             for (int wheel=0;wheel<4;++wheel) {
-                const Mat4 wheelMvp=multiply(vp,wheelModelMatrix(state,wheel,steering*0.39f));
+                const Mat4 wheelMvp=multiply(vp,wheelModelMatrix(visibleCar,wheel,visibleSteering*0.39f));
                 setMvp(wheelMvp);
                 glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(wheelVertices.size()));
             }
         }
     }
+    if(playerOnFoot) drawPlayer(vp,playerState);
     glUniform1i(useTextureLocation,0);
     glBindVertexArray(0);
     drawDriftSmoke(vp,state);
@@ -1411,12 +1450,15 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         resetVehicleAtTrackStart();
         completedLaps=0;
         raceSession=nexus::RaceSession{};
+        playerOnFoot=false; playerState=nexus::PlayerState{}; playerInput=nexus::PlayerInput{};
     }
     loadImportedCarCpu(selectedVehicle);
     buildCar();
     buildWheelMesh();
+    buildPlayerMesh(playerVertices,0.0f);
     buildGaragePlatform(garageFloorVertices);
     if (!createMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||
+        !createMesh(playerVao,playerVbo,playerVertices,GL_DYNAMIC_DRAW) ||
         !createMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW) ||
         !createMesh(smokeVao,smokeVbo,{},GL_DYNAMIC_DRAW) ||
         !createMesh(garagePlatformVao,garagePlatformVbo,garageFloorVertices,GL_STATIC_DRAW) ||
@@ -1446,6 +1488,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     previousFrame=now;
     dt=std::clamp(dt,0.0f,0.05f);
     nexus::VehicleState stateSnapshot;
+    nexus::VehicleState parkedCarSnapshot;
     float steeringSnapshot=0.0f;
     {
         std::lock_guard<std::mutex> lock(stateMutex);
@@ -1454,6 +1497,12 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                 nexus::UpdateRaceSession(raceSession,dt,false);
             } else if (raceSession.phase==nexus::RacePhase::Running ||
                        raceSession.phase==nexus::RacePhase::FreeDrive) {
+                if (playerOnFoot && raceSession.phase==nexus::RacePhase::FreeDrive) {
+                    nexus::StepPlayer(playerState,playerInput,dt,selectedMap);
+                    playerInput.lookDelta=0.0f;
+                    buildPlayerMesh(playerVertices,playerState.walkPhase);
+                    uploadVertices(playerVbo,playerVertices,GL_DYNAMIC_DRAW);
+                } else if (!playerOnFoot) {
                 nexus::TrackBounds trackBounds;
                 trackBounds.followTrackCenterline=true;
                 trackBounds.trackId=selectedMap;
@@ -1479,10 +1528,16 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                     paused=true;
                     driveInput=nexus::DriveInput{};
                 }
+                }
             }
         }
+        parkedCarSnapshot=vehicleState;
         stateSnapshot=vehicleState;
-        steeringSnapshot=driveInput.steering;
+        if(playerOnFoot) {
+            stateSnapshot=nexus::VehicleState{};
+            stateSnapshot.x=playerState.x; stateSnapshot.z=playerState.z; stateSnapshot.yaw=playerState.yaw;
+        }
+        steeringSnapshot=playerOnFoot?0.0f:driveInput.steering;
     }
     if (garagePreview) updateGarageCamera(dt);
     else updateCamera(stateSnapshot,dt);
@@ -1502,7 +1557,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     glUseProgram(program);
     if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
     if (presentPassLocation>=0) glUniform1i(presentPassLocation,0);
-    drawScene(stateSnapshot,steeringSnapshot);
+    drawScene(stateSnapshot,steeringSnapshot,parkedCarSnapshot);
     if (offscreen && screenQuadVao!=0 && sceneColorTexture!=0) {
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         glViewport(0,0,surfaceWidth,surfaceHeight);
@@ -1531,9 +1586,35 @@ Java_com_nexus_racing_NativeRenderer_nativeSetInput(JNIEnv*,jclass,jfloat steeri
     driveInput.handbrake=std::clamp(handbrake,0.0f,1.0f);
 }
 extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetPlayerInput(JNIEnv*,jclass,jfloat forward,jfloat strafe,jfloat lookDelta) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    if(!playerOnFoot) return;
+    playerInput.forward=std::clamp(std::isfinite(forward)?forward:0.0f,-1.0f,1.0f);
+    playerInput.strafe=std::clamp(std::isfinite(strafe)?strafe:0.0f,-1.0f,1.0f);
+    playerInput.lookDelta=std::clamp(playerInput.lookDelta+(std::isfinite(lookDelta)?lookDelta:0.0f),-0.65f,0.65f);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeExitVehicle(JNIEnv*,jclass) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    if(paused||playerOnFoot||raceSession.phase!=nexus::RacePhase::FreeDrive) return;
+    const Vec3 right=rightVector(vehicleState.yaw);
+    nexus::ResetPlayer(playerState,vehicleState.x+right.x*2.25f,vehicleState.z+right.z*2.25f,vehicleState.yaw);
+    playerInput=nexus::PlayerInput{}; driveInput=nexus::DriveInput{};
+    playerOnFoot=true; cameraMode=0; cameraReady=false; LOGI("Player exited vehicle");
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeEnterVehicle(JNIEnv*,jclass) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    if(!playerOnFoot) return;
+    const float dx=playerState.x-vehicleState.x, dz=playerState.z-vehicleState.z;
+    if(dx*dx+dz*dz>16.0f) return;
+    playerOnFoot=false; playerInput=nexus::PlayerInput{}; driveInput=nexus::DriveInput{};
+    cameraReady=false; LOGI("Player entered vehicle");
+}
+extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeToggleCamera(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);
-    cameraMode=(cameraMode+1)%3;
+    cameraMode=playerOnFoot?(cameraMode+1)%2:(cameraMode+1)%3;
     LOGI("Camera mode: %d",cameraMode);
 }
 extern "C" JNIEXPORT void JNICALL
@@ -1544,6 +1625,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectMap(JNIEnv*,jclass,jint mapId) 
         selectedMap=safeMap;
         completedLaps=0;
         raceSession=nexus::RaceSession{};
+        playerOnFoot=false; playerInput=nexus::PlayerInput{};
         resetVehicleAtTrackStart();
     }
     invalidateWorldChunks();
@@ -1608,6 +1690,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSetGaragePreview(JNIEnv*,jclass,jbool
             paused=true;
             driveInput=nexus::DriveInput{};
             vehicleState=nexus::VehicleState{};
+            playerOnFoot=false; playerInput=nexus::PlayerInput{};
             vehicleState.x=0.0f;
             vehicleState.z=0.0f;
             vehicleState.yaw=0.0f;
@@ -1638,6 +1721,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeStartRace(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);
     resetVehicleAtTrackStart();
+    playerOnFoot=false; playerInput=nexus::PlayerInput{};
     completedLaps=0;
     nexus::StartRace(raceSession,3);
     paused=false;
@@ -1646,6 +1730,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeStartFreeDrive(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);
     resetVehicleAtTrackStart();
+    playerOnFoot=false; playerInput=nexus::PlayerInput{};
     completedLaps=0;
     nexus::StartFreeDrive(raceSession);
     paused=false;
@@ -1655,18 +1740,19 @@ Java_com_nexus_racing_NativeRenderer_nativeSetPaused(JNIEnv*,jclass,jboolean val
     std::lock_guard<std::mutex> lock(stateMutex);
     paused=value==JNI_TRUE;
     driveInput=nexus::DriveInput{};
+    playerInput=nexus::PlayerInput{};
 }
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
-    float values[16]{};
+    float values[17]{};
     {
         std::lock_guard<std::mutex> lock(stateMutex);
-        values[0]=vehicleState.speed*3.6f;
+        values[0]=playerOnFoot?0.0f:vehicleState.speed*3.6f;
         values[1]=vehicleState.driftAngle;
         values[2]=static_cast<float>(vehicleState.gear);
         values[3]=vehicleState.drifting?1.0f:0.0f;
         values[4]=vehicleState.lateralSpeed;
-        values[5]=nexus::TrackProgressFromZ(vehicleState.z);
+        values[5]=nexus::TrackProgressFromZ(playerOnFoot?playerState.z:vehicleState.z);
         values[6]=nexus::kTrackLengthMeters;
         values[7]=static_cast<float>(selectedMap);
         values[8]=static_cast<float>(completedLaps);
@@ -1677,8 +1763,9 @@ Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
         values[13]=raceSession.bestLapSeconds;
         values[14]=raceSession.lapElapsedSeconds;
         values[15]=static_cast<float>(cameraMode);
+        values[16]=playerOnFoot?1.0f:0.0f;
     }
-    jfloatArray result=env->NewFloatArray(16);
-    if (result) env->SetFloatArrayRegion(result,0,16,values);
+    jfloatArray result=env->NewFloatArray(17);
+    if (result) env->SetFloatArrayRegion(result,0,17,values);
     return result;
 }

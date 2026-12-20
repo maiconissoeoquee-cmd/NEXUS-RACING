@@ -17,6 +17,9 @@ import android.os.SystemClock;
 final class NexusOverlay extends View {
     interface Listener {
         void onInput(float steering, float throttle, float brake, float handbrake);
+        void onPlayerInput(float forward,float strafe,float lookDelta);
+        void onExitVehicle();
+        void onEnterVehicle();
         void onMapSelected(int mapId);
         void onVehicleSelected(int vehicleId);
         void onRaceStart();
@@ -93,6 +96,8 @@ final class NexusOverlay extends View {
     private int cameraStyle = 0;
     private boolean telemetryEnabled = true;
     private boolean telemetryRunning = false;
+    private boolean onFoot=false;
+    private float lastLookX=Float.NaN;
 
     private final Runnable introTick = new Runnable() {
         @Override public void run() {
@@ -121,6 +126,7 @@ final class NexusOverlay extends View {
                 // The GL surface may still be starting during the first UI frame.
             }
             if (values != null && values.length >= 16) {
+                if(values.length>=17) onFoot=values[16]>0.5f;
                 speedKmh = Math.max(0.0f, values[0]);
                 driftAngle = values[1];
                 gear = values[2];
@@ -297,6 +303,7 @@ final class NexusOverlay extends View {
     private RectF garageModeRect() { return new RectF(w()*0.68f,h()*0.14f,w()*0.93f,h()*0.235f); }
     private RectF pauseRect() { return new RectF(w()*0.91f,h()*0.055f,w()*0.975f,h()*0.15f); }
     private RectF cameraRect() { return new RectF(w()*0.82f,h()*0.055f,w()*0.895f,h()*0.15f); }
+    private RectF vehicleModeRect() { return new RectF(w()*0.64f,h()*0.055f,w()*0.80f,h()*0.15f); }
     private RectF resumeRect() { return new RectF(w()*0.38f,h()*0.55f,w()*0.62f,h()*0.66f); }
     private RectF returnHomeRect() { return new RectF(w()*0.38f,h()*0.70f,w()*0.62f,h()*0.81f); }
     private RectF finishRetryRect() { return new RectF(w()*0.34f,h()*0.77f,w()*0.66f,h()*0.85f); }
@@ -585,6 +592,7 @@ final class NexusOverlay extends View {
     }
 
     private void drawDriveHud(Canvas c) {
+        if(onFoot){drawOnFootHud(c);return;}
         // Thin translucent bars keep the driving view visible.
         panel(c,new RectF(w()*0.025f,h()*0.035f,w()*0.32f,h()*0.235f),0xAA090F18,12.0f);
         text(c,"NEXUS RACING",w()*0.045f,h()*0.09f,13.0f,0xFFF5F6F7,true,Paint.Align.LEFT);
@@ -603,6 +611,7 @@ final class NexusOverlay extends View {
         fill(paint,0xFFFF3542);
         c.drawRoundRect(new RectF(routeBar.left,routeBar.top,
             routeBar.left+routeBar.width()*routeFraction,routeBar.bottom),3*unit(),3*unit(),paint);
+        if(raceState==4) button(c,vehicleModeRect(),"SAIR",false);
         button(c,cameraRect(),"CAM "+(cameraStyle+1)+"/3",false);
         button(c,pauseRect(),"Ⅱ",false);
         drawMiniMap(c);
@@ -630,6 +639,15 @@ final class NexusOverlay extends View {
             text(c,String.valueOf(count),countdownPanel.centerX(),countdownPanel.centerY()+30*unit(),
                 52.0f,0xFFFF424C,true,Paint.Align.CENTER);
         }
+    }
+
+    private void drawOnFootHud(Canvas c) {
+        panel(c,new RectF(w()*0.025f,h()*0.035f,w()*0.35f,h()*0.20f),0xAA090F18,12.0f);
+        text(c,"NEXUS RACING",w()*0.045f,h()*0.09f,13.0f,0xFFF5F6F7,true,Paint.Align.LEFT);
+        text(c,"EXPLORAÇÃO A PÉ  •  "+MAP_NAMES[selectedMap],w()*0.045f,h()*0.145f,9.0f,0xFFC2CDD8,false,Paint.Align.LEFT);
+        text(c,"Arraste o lado direito para olhar",w()*0.045f,h()*0.18f,8.0f,0xFFFFA0A5,true,Paint.Align.LEFT);
+        button(c,vehicleModeRect(),"ENTRAR",true); button(c,cameraRect(),"CÂMERA",false); button(c,pauseRect(),"Ⅱ",false);
+        drawControl(c,w()*0.16f,h()*0.80f,58.0f,"ANDAR",false);
     }
 
     private void drawCockpitDashboard(Canvas c) {
@@ -758,7 +776,7 @@ final class NexusOverlay extends View {
     }
 
     private void releaseControls() {
-        if (listener != null) listener.onInput(0.0f,0.0f,0.0f,0.0f);
+        if(listener!=null){listener.onInput(0.0f,0.0f,0.0f,0.0f);listener.onPlayerInput(0.0f,0.0f,0.0f);}
     }
 
     private boolean inside(RectF rect,float x,float y) { return rect.contains(x,y); }
@@ -883,6 +901,23 @@ final class NexusOverlay extends View {
         invalidate();
     }
 
+    private void updatePlayerControls(MotionEvent event,int excludedPointer,boolean allowLook) {
+        float forward=0.0f,strafe=0.0f,lookDelta=0.0f;
+        for(int i=0;i<event.getPointerCount();i++) {
+            if(i==excludedPointer) continue;
+            float x=event.getX(i),y=event.getY(i);
+            if(x<w()*0.48f&&y>h()*0.42f) {
+                float radius=78.0f*unit();
+                strafe=Math.max(-1.0f,Math.min(1.0f,(x-w()*0.16f)/radius));
+                forward=Math.max(-1.0f,Math.min(1.0f,(h()*0.80f-y)/radius));
+            } else if(allowLook&&x>=w()*0.48f&&y>h()*0.22f) {
+                if(!Float.isNaN(lastLookX)) lookDelta=Math.max(-0.65f,Math.min(0.65f,(x-lastLookX)*0.006f));
+                lastLookX=x;
+            }
+        }
+        listener.onPlayerInput(forward,strafe,lookDelta);
+    }
+
     private void updateDriveControls(MotionEvent event,int excludedPointer) {
         boolean left=false,right=false,throttle=false,brake=false,handbrake=false;
         for (int i=0;i<event.getPointerCount();i++) {
@@ -904,6 +939,24 @@ final class NexusOverlay extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if(screen==DRIVE&&onFoot) {
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
+                int index=event.getActionIndex(); float x=event.getX(index),y=event.getY(index);
+                lastLookX=(x>=w()*0.48f&&y>h()*0.22f)?x:Float.NaN;
+                updatePlayerControls(event,-1,false); return true;
+            }
+            if(action==MotionEvent.ACTION_MOVE) { updatePlayerControls(event,-1,true); invalidate(); return true; }
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP) {
+                int index=event.getActionIndex(); float x=event.getX(index),y=event.getY(index);
+                if(inside(vehicleModeRect(),x,y)) listener.onEnterVehicle();
+                else if(inside(cameraRect(),x,y)) listener.onCameraToggle();
+                else if(inside(pauseRect(),x,y)){screen=PAUSE;listener.onPauseChanged(true);invalidate();return true;}
+                lastLookX=Float.NaN; listener.onPlayerInput(0.0f,0.0f,0.0f); return true;
+            }
+            if(action==MotionEvent.ACTION_CANCEL){lastLookX=Float.NaN;listener.onPlayerInput(0.0f,0.0f,0.0f);return true;}
+            return true;
+        }
         if (screen==DRIVE) {
             int action=event.getActionMasked();
             if (action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN ||
@@ -914,7 +967,9 @@ final class NexusOverlay extends View {
             if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP) {
                 int index=event.getActionIndex();
                 float x=event.getX(index),y=event.getY(index);
-                if (inside(cameraRect(),x,y)) {
+                if(raceState==4&&inside(vehicleModeRect(),x,y)) {
+                    releaseControls(); listener.onExitVehicle();
+                } else if (inside(cameraRect(),x,y)) {
                     listener.onCameraToggle();
                 } else if (inside(pauseRect(),x,y)) {
                     screen=PAUSE;

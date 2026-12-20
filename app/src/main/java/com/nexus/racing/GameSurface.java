@@ -18,6 +18,11 @@ final class GameSurface extends GLSurfaceView {
     void setInput(float steer, float throttle, float brake, float handbrake) {
         queueEvent(() -> NativeRenderer.nativeSetInput(steer, throttle, brake, handbrake));
     }
+    void setPlayerInput(float forward,float strafe,float lookDelta) {
+        queueEvent(() -> NativeRenderer.nativeSetPlayerInput(forward,strafe,lookDelta));
+    }
+    void exitVehicle() { queueEvent(NativeRenderer::nativeExitVehicle); }
+    void enterVehicle() { queueEvent(NativeRenderer::nativeEnterVehicle); }
 
     void toggleCamera() {
         queueEvent(NativeRenderer::nativeToggleCamera);

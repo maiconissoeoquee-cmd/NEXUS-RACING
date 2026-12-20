@@ -42,6 +42,11 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     @Override public void onInput(float steering,float throttle,float brake,float handbrake) {
         if (surface!=null) surface.setInput(steering,throttle,brake,handbrake);
     }
+    @Override public void onPlayerInput(float forward,float strafe,float lookDelta) {
+        if (surface!=null) surface.setPlayerInput(forward,strafe,lookDelta);
+    }
+    @Override public void onExitVehicle() { if(surface!=null) surface.exitVehicle(); }
+    @Override public void onEnterVehicle() { if(surface!=null) surface.enterVehicle(); }
 
     @Override public void onMapSelected(int mapId) {
         int safeMap = Math.max(0, Math.min(2, mapId));
