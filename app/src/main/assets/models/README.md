@@ -22,3 +22,7 @@ The garage can also display three static models under `models/arsenal/`:
 - `low_poly_mp40-gun_for_mobile__indie_games.glb`
 
 The optimized archive is distributed separately as `nexus-racing-arsenal-0.3.zip`. Copy its three GLBs into this directory before building. The garage's ARSENAL button only displays the models; no firing or combat features are implemented. See repository `ASSET_CREDITS.md`.
+
+
+## Beta package
+The Android beta build extracts the optimized V12 Goblin exterior to models/fictional_supercar_-_v12_goblin.glb and three Downtown City buildings to models/city/mega_building_large.glb, mega_building_medium.glb, and mega_building_small.glb from tools/assets/NEXUS-RACING-BETA-ASSETS.tar.xz. Run bash tools/prepare_beta_assets.sh before a local Android build. The V12 is selected as the first-run default; it preserves the four named wheel nodes for rolling and front-steering animation.

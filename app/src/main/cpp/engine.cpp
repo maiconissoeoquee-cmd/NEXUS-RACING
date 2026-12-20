@@ -78,12 +78,13 @@ std::vector<ImportedGpuMesh> importedCarGpuMeshes;
 std::vector<GLuint> importedImageTextures;
 constexpr int kImportedCarCount = 2;
 constexpr int kTrafficCarCount=6;
-constexpr int kCityAssetCount=8+kTrafficCarCount;
+constexpr int kCityAssetCount=8+kTrafficCarCount+3;
 enum CityAssetId {
     kCityApartment=0, kCityHighrise=1, kCityCornerShop=2, kCityTrafficLight=3,
     kCityStreetLight=4, kCityBench=5, kCityTrashBin=6, kCityBusStop=7,
     kTrafficHatchback=8, kTrafficElectric=9, kTrafficTaxi=10,
-    kTrafficAmbulance=11, kTrafficBus=12, kTrafficTruck=13
+    kTrafficAmbulance=11, kTrafficBus=12, kTrafficTruck=13,
+    kCityMegaLarge=14, kCityMegaMedium=15, kCityMegaSmall=16
 };
 constexpr int kTrafficAssetIds[kTrafficCarCount] = {
     kTrafficHatchback,kTrafficElectric,kTrafficTaxi,
@@ -96,7 +97,10 @@ constexpr const char* kCityAssetPaths[kCityAssetCount] = {
     "models/city/trash_bin.glb","models/city/bus_stop.glb",
     "models/traffic/car.glb","models/traffic/electric_car.glb",
     "models/traffic/taxi.glb","models/traffic/ambulance.glb",
-    "models/traffic/bus.glb","models/traffic/truck.glb"
+    "models/traffic/bus.glb","models/traffic/truck.glb",
+    "models/city/mega_building_large.glb",
+    "models/city/mega_building_medium.glb",
+    "models/city/mega_building_small.glb"
 };
 struct TrafficVehicleGpuMesh { GLuint vao=0; GLuint vbo=0; GLsizei vertexCount=0; };
 std::array<TrafficVehicleGpuMesh,kTrafficCarCount> trafficVehicleMeshes{};
@@ -115,7 +119,7 @@ constexpr const char* kImportedAssetPaths[kImportedAssetCount] = {
 int surfaceWidth = 1;
 int surfaceHeight = 1;
 int selectedMap = 0;
-int selectedVehicle = 0;
+int selectedVehicle = 1;
 int completedLaps = 0;
 int cameraMode = 0; // 0: close chase, 1: long chase, 2: cockpit
 bool cameraReady = false;
@@ -820,8 +824,12 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
         for(float side:{-1.0f,1.0f}) {
             const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
             const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
-            const int buildingAsset=(index%7==0)?kCityCornerShop:
-                                    ((index%3==0)?kCityHighrise:kCityApartment);
+            const int facadeVariant=index+(side>0.0f?2:0);
+            const int buildingAsset=(facadeVariant%13==0)?kCityMegaLarge:
+                                    ((facadeVariant%7==0)?kCityMegaMedium:
+                                    ((facadeVariant%5==0)?kCityMegaSmall:
+                                    ((index%7==0)?kCityCornerShop:
+                                    ((index%3==0)?kCityHighrise:kCityApartment))));
             if (appendCityAssetInstance(out,buildingAsset,p,lateral,side,
                                         10.0f,14.0f,height+4.0f,true)) continue;
             const int floors=std::max(2,static_cast<int>(height/5.2f));

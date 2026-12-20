@@ -70,7 +70,7 @@ final class NexusOverlay extends View {
     private float introAlpha = 1.0f;
     private final long introStartMs = SystemClock.uptimeMillis();
     private int selectedMap = 0;
-    private int selectedVehicle = 0;
+    private int selectedVehicle = 1;
     private boolean garageArsenalMode = false;
     private int selectedArsenalAsset = 0;
     private int graphicsQuality = 2;
@@ -199,7 +199,13 @@ final class NexusOverlay extends View {
         this.listener = listener;
         SharedPreferences preferences = context.getSharedPreferences("nexus_racing", Context.MODE_PRIVATE);
         selectedMap = Math.max(0, Math.min(2, preferences.getInt("selected_region", 0)));
-        selectedVehicle = Math.max(0, Math.min(2, preferences.getInt("selected_vehicle", 0)));
+        if (!preferences.getBoolean("beta_v12_default_applied", false)) {
+            selectedVehicle = 1;
+            preferences.edit().putInt("selected_vehicle", 1)
+                    .putBoolean("beta_v12_default_applied", true).apply();
+        } else {
+            selectedVehicle = Math.max(0, Math.min(2, preferences.getInt("selected_vehicle", 1)));
+        }
         graphicsQuality = Math.max(0, Math.min(3, preferences.getInt("graphics_quality", 2)));
         // Keep the overlay on Android's normal hardware-accelerated Canvas path.
         startTelemetry();

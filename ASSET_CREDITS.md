@@ -89,3 +89,9 @@ The packaged copies preserve mesh geometry, node hierarchy and base-color appear
 - Pinned source revision: 4545073dfe82620e6ebaf4173121d79f39f48e3f
 - License: CC0 1.0 Universal.
 - Runtime GLBs: hatchback, electric car, taxi, ambulance, bus and truck.
+
+
+## NEXUS RACING beta — supplied V12 and Downtown City MegaKit
+- **Fictional supercar — V12 Goblin** — author ollitei; source: https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786; CC BY 4.0. Packaged as a mobile-optimized GLB: unused texture channels removed, body diffuse map resampled and converted to JPEG, tire/body/glass/trim materials mapped to glTF metallic-roughness PBR. Wheel nodes are retained for steering and rolling animation.
+- **Downtown City MegaKit — Building Large 2, Building Medium 2, Building Small 1** — creator Quaternius; Standard FREE pack; CC0 1.0 Universal, license included in the user-supplied archive. Models are packaged as optimized GLBs with base-color-only textures and compact vertex attributes.
+- Changes: model geometry and source hierarchy retained; unused shadow mesh and unsupported material maps omitted from the beta car, and unsupported normal/ORM maps omitted from the city building exports. The game uses the optimized copies in the beta build.
