@@ -12,6 +12,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 final class NexusOverlay extends View {
     interface Listener {
@@ -31,6 +32,7 @@ final class NexusOverlay extends View {
     private static final int DRIVE = 3;
     private static final int PAUSE = 4;
     private static final int FINISHED = 5;
+    private static final int INTRO = 6;
 
     private static final String[] MAP_NAMES = {
         "CIDADE NEON", "COSTA DOURADA", "SERRA VELOZ"
@@ -39,10 +41,10 @@ final class NexusOverlay extends View {
         "Avenida urbana • noite e luzes", "Orla tropical • pôr do sol", "Rodovia de altitude • curvas"
     };
     private static final String[] CAR_NAMES = {
-        "NEXUS M5", "NEXUS GT-R", "NEXUS CLASSIC"
+        "CENTENARIO LP-770", "GT-R TRACK SPEC", "MUSCLE CLASSIC"
     };
     private static final String[] CAR_SPECS = {
-        "SEDAN ESPORTIVO  •  EQUILÍBRIO", "COUPÉ PERFORMANCE  •  RESPOSTA RÁPIDA",
+        "SUPERCAR  •  MOTOR CENTRAL", "COUPÉ PERFORMANCE  •  TRAÇÃO ESPORTIVA",
         "STREET MUSCLE  •  TORQUE ELEVADO"
     };
     private static final int[] CAR_TOP_SPEED_KMH = {259, 281, 238};
@@ -52,7 +54,9 @@ final class NexusOverlay extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Listener listener;
-    private int screen = HOME;
+    private int screen = INTRO;
+    private float introAlpha = 1.0f;
+    private final long introStartMs = SystemClock.uptimeMillis();
     private int selectedMap = 0;
     private int selectedVehicle = 0;
     private float speedKmh = 0.0f;
@@ -74,6 +78,23 @@ final class NexusOverlay extends View {
     private int cameraStyle = 0;
     private boolean telemetryEnabled = true;
     private boolean telemetryRunning = false;
+
+    private final Runnable introTick = new Runnable() {
+        @Override public void run() {
+            if (screen != INTRO) return;
+            final long elapsed = SystemClock.uptimeMillis() - introStartMs;
+            if (elapsed >= 2300L) {
+                introAlpha = 0.0f;
+                screen = HOME;
+                invalidate();
+                return;
+            }
+            introAlpha = elapsed <= 1400L ? 1.0f
+                : 1.0f - (elapsed - 1400L) / 900.0f;
+            invalidate();
+            handler.postDelayed(this, 16L);
+        }
+    };
 
     private final Runnable telemetryTick = new Runnable() {
         @Override public void run() {
@@ -150,6 +171,7 @@ final class NexusOverlay extends View {
         selectedVehicle = Math.max(0, Math.min(2, preferences.getInt("selected_vehicle", 0)));
         // Keep the overlay on Android's normal hardware-accelerated Canvas path.
         startTelemetry();
+        handler.postDelayed(introTick, 16L);
     }
 
     private void startTelemetry() {
@@ -166,6 +188,7 @@ final class NexusOverlay extends View {
     void dispose() {
         telemetryEnabled = false;
         stopTelemetry();
+        handler.removeCallbacks(introTick);
         releaseControls();
     }
 
@@ -263,6 +286,7 @@ final class NexusOverlay extends View {
             case DRIVE: drawDriveHud(canvas); break;
             case PAUSE: drawPause(canvas); break;
             case FINISHED: drawFinish(canvas); break;
+            case INTRO: drawIntro(canvas); break;
             default: drawHome(canvas); break;
         }
     }
@@ -273,6 +297,25 @@ final class NexusOverlay extends View {
              0xFFFF303A,true,Paint.Align.LEFT);
         stroke(paint,0xFFE32632,2.5f*unit());
         c.drawLine(x,y+size*0.18f*unit(),x+size*3.1f*unit(),y+size*0.18f*unit(),paint);
+    }
+
+    private void drawIntro(Canvas c) {
+        fill(paint, Color.BLACK);
+        c.drawRect(0, 0, w(), h(), paint);
+        int alpha = Math.max(0, Math.min(255, Math.round(introAlpha * 255.0f)));
+        int white = (alpha << 24) | 0x00F1F4F7;
+        int red = (alpha << 24) | 0x00FF3542;
+        float centerX = w() * 0.5f;
+        float centerY = h() * 0.5f;
+        stroke(paint, (alpha << 24) | 0x00B51F2B, 2.0f * unit());
+        c.drawLine(centerX - w()*0.16f, centerY - 22.0f*unit(),
+                   centerX + w()*0.16f, centerY - 22.0f*unit(), paint);
+        text(c, "NEXUS RACING", centerX, centerY - 38.0f*unit(), 30.0f,
+             white, true, Paint.Align.CENTER);
+        text(c, "DESENVOLVIDO POR", centerX, centerY + 14.0f*unit(), 13.0f,
+             white, true, Paint.Align.CENTER);
+        text(c, "MAICON", centerX, centerY + 57.0f*unit(), 27.0f,
+             red, true, Paint.Align.CENTER);
     }
 
     private void drawHome(Canvas c) {
@@ -299,16 +342,43 @@ final class NexusOverlay extends View {
     private void drawHeroCar(Canvas c, float cx, float cy, float scale) {
         float s=unit()*scale;
         Path body=new Path();
-        body.moveTo(cx-220*s,cy+28*s);
-        body.lineTo(cx-190*s,cy-8*s);
-        body.lineTo(cx-110*s,cy-48*s);
-        body.lineTo(cx-45*s,cy-82*s);
-        body.lineTo(cx+92*s,cy-78*s);
-        body.lineTo(cx+156*s,cy-34*s);
-        body.lineTo(cx+208*s,cy-2*s);
-        body.lineTo(cx+225*s,cy+34*s);
-        body.lineTo(cx+205*s,cy+62*s);
-        body.lineTo(cx-210*s,cy+62*s);
+        if (selectedVehicle == 0) {
+            // Low, pointed supercar nose and tapered rear haunches.
+            body.moveTo(cx-220*s,cy+28*s);
+            body.lineTo(cx-196*s,cy-2*s);
+            body.lineTo(cx-116*s,cy-38*s);
+            body.lineTo(cx-46*s,cy-80*s);
+            body.lineTo(cx+88*s,cy-76*s);
+            body.lineTo(cx+160*s,cy-30*s);
+            body.lineTo(cx+211*s,cy-1*s);
+            body.lineTo(cx+225*s,cy+34*s);
+            body.lineTo(cx+205*s,cy+62*s);
+            body.lineTo(cx-210*s,cy+62*s);
+        } else if (selectedVehicle == 1) {
+            // Wider coupe cabin and short, muscular rear deck.
+            body.moveTo(cx-220*s,cy+30*s);
+            body.lineTo(cx-204*s,cy-6*s);
+            body.lineTo(cx-142*s,cy-38*s);
+            body.lineTo(cx-70*s,cy-72*s);
+            body.lineTo(cx+66*s,cy-78*s);
+            body.lineTo(cx+142*s,cy-42*s);
+            body.lineTo(cx+205*s,cy-8*s);
+            body.lineTo(cx+225*s,cy+33*s);
+            body.lineTo(cx+207*s,cy+63*s);
+            body.lineTo(cx-211*s,cy+63*s);
+        } else {
+            // Boxier roof and long hood for the classic muscle profile.
+            body.moveTo(cx-220*s,cy+30*s);
+            body.lineTo(cx-210*s,cy-8*s);
+            body.lineTo(cx-125*s,cy-34*s);
+            body.lineTo(cx-76*s,cy-72*s);
+            body.lineTo(cx+55*s,cy-72*s);
+            body.lineTo(cx+105*s,cy-39*s);
+            body.lineTo(cx+185*s,cy-28*s);
+            body.lineTo(cx+222*s,cy+18*s);
+            body.lineTo(cx+210*s,cy+63*s);
+            body.lineTo(cx-211*s,cy+63*s);
+        }
         body.close();
         int bodyColor=new int[]{0xFF171D24,0xFFB51F2B,0xFFB8C1CB}[selectedVehicle];
         fill(paint,bodyColor);
@@ -316,10 +386,22 @@ final class NexusOverlay extends View {
         stroke(paint,0xFF77818D,2.2f*s);
         c.drawPath(body,paint);
         Path glass=new Path();
-        glass.moveTo(cx-92*s,cy-48*s);
-        glass.lineTo(cx-36*s,cy-75*s);
-        glass.lineTo(cx+78*s,cy-72*s);
-        glass.lineTo(cx+125*s,cy-36*s);
+        if (selectedVehicle == 0) {
+            glass.moveTo(cx-92*s,cy-48*s);
+            glass.lineTo(cx-36*s,cy-75*s);
+            glass.lineTo(cx+78*s,cy-72*s);
+            glass.lineTo(cx+125*s,cy-36*s);
+        } else if (selectedVehicle == 1) {
+            glass.moveTo(cx-112*s,cy-42*s);
+            glass.lineTo(cx-62*s,cy-68*s);
+            glass.lineTo(cx+58*s,cy-72*s);
+            glass.lineTo(cx+112*s,cy-43*s);
+        } else {
+            glass.moveTo(cx-76*s,cy-39*s);
+            glass.lineTo(cx-48*s,cy-65*s);
+            glass.lineTo(cx+48*s,cy-65*s);
+            glass.lineTo(cx+84*s,cy-38*s);
+        }
         glass.close();
         fill(paint,0xFF172B3B);
         c.drawPath(glass,paint);

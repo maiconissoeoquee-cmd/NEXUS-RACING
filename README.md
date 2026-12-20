@@ -2,7 +2,7 @@
 
 NEXUS RACING is an Android racing game in active development, built on the existing Java Android shell and native C++17 / OpenGL ES 3.0 renderer.
 
-## Current playable slice — Foundation 0.3 + Driving 0.4 + World 0.5 core + Driving UX 0.55
+## Current playable slice — Foundation 0.3 + Driving 0.4 + World 0.5 core + Driving UX 0.55 + Vehicle pass 0.56
 
 - Main menu with aligned NEXUS RACING styling.
 - Three separate 5.4 km closed driving circuits: Cidade Neon, Costa Dourada and Serra Veloz, each with its own curved route profile.
@@ -10,12 +10,14 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 - Themed procedural scenery: city buildings, gantry and street lamps; tropical coastline with beach/water/palms/huts/lighthouse and beach details; mountain terrain/rocks/tunnel with reflective posts and warning boards.
 - Curved road-edge collision shared with the same track centerline used by the renderer.
 - Lap rollover and route telemetry. Selected region/vehicle and best cumulative distance/laps per region are saved locally on Android.
-- Three selectable vehicle configurations with different body proportions and handling profiles. Procedural shells now include glazing, hood detail, mirrors, grille, lights, skirts and model-specific accents; wheels are separate meshes with rolling animation, front steering and suspension-following height.
+- Three selectable vehicle configurations with distinct procedural fallback body silhouettes and matching handling/performance profiles. Shells include glazing, hood detail, mirrors, grille, lights, skirts and model-specific accents; wheels are separate meshes with rolling animation, front steering and suspension-following height.
 - On-screen steering, accelerator, brake, and handbrake controls with multi-touch input.
 - Three camera modes: close chase, wide chase and cockpit, with smoothed chase-camera movement.
 - Live km/h speedometer, gear indicator, mini-map illustration, drift angle/status indicator, race countdown, lap progress and elapsed timer.
 - Two play flows: a three-lap race with a three-second countdown, finish/results screen, elapsed time, best lap and per-track saved records; and unrestricted free drive.
 - Garage performance readouts for maximum speed, acceleration and grip, matched to native car tuning.
+- Startup credit screen: “NEXUS RACING — DESENVOLVIDO POR MAICON”, which fades into the main menu.
+- Imported GLB bounds are automatically centered and fitted into a safe vehicle envelope while preserving model proportions.
 - Frame-rate-independent vehicle handling with tire slip curves, grip saturation, four-corner spring/damper suspension, load transfer, chassis roll/pitch and bounded collision response.
 - Native C++ regression tests for vehicle handling, route continuity, curved road collision, suspension transfer, tire-force saturation, invalid-state recovery and race-session countdown/lap/finish behavior.
 
@@ -72,10 +74,10 @@ The current renderer still uses procedural vertex-color meshes. Detailed GLB mod
 GLB importer foundation: app/src/main/cpp/gltf_asset.* extracts active-scene triangle meshes, node world transforms, normals, UV0 and basic material factors for host tests. It is not connected to live rendering yet; embedded image decoding and GPU submission remain follow-up work.
 
 
-The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src/main/cpp/third_party/CGLTF_LICENSE.txt. It currently parses scene geometry and metadata for tests, not live vehicle rendering.
+The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src/main/cpp/third_party/CGLTF_LICENSE.txt. It parses scene geometry and metadata for runtime rendering as well as host tests.
 
 
-The GLB CPU importer also preserves embedded images and maps base-color texture references. The gltf_texture module decodes image bytes to RGBA using upstream stb_image v2.34; GPU texture upload and live material rendering remain pending.
+The GLB CPU importer also preserves embedded images and maps base-color texture references. The gltf_texture module decodes image bytes to RGBA using upstream stb_image v2.34; the Android renderer uploads base-color textures and renders them when a model asset is present.
 
 
-The Android renderer can now load an optional detailed vehicle from app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb. The binary asset is not yet bundled in the repository, so the procedural car remains the current runtime fallback until packaging and device validation are complete.
+The Android renderer can load an optional detailed vehicle from app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb and fits its imported bounds into the game vehicle space. The binary asset is not bundled in the repository yet, so the procedural Centenario fallback remains active until the model is packaged and device validation is complete. The other two vehicles also use procedural fallback meshes; a production 3D showroom and imported wheel animation remain pending.

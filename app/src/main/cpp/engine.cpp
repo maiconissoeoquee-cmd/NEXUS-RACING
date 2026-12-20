@@ -481,22 +481,48 @@ void buildCar() {
     if (selectedVehicle==1) { bodyR=0.68f; bodyG=0.035f; bodyB=0.045f; }
     if (selectedVehicle==2) { bodyR=0.54f; bodyG=0.58f; bodyB=0.63f; }
 
-    // Main shell, hood, cabin and roof. Each car keeps its own silhouette.
-    const float width=selectedVehicle==1?2.02f:(selectedVehicle==2?2.18f:2.12f);
+    // Distinct proportions keep each selectable fallback recognizable.
+    const float width=selectedVehicle==1?2.02f:(selectedVehicle==2?2.18f:2.10f);
     const float length=selectedVehicle==1?4.72f:(selectedVehicle==2?4.58f:4.50f);
-    box(carVertices,{0.0f,0.60f,0.0f},{width,0.48f,length},bodyR,bodyG,bodyB);
-    box(carVertices,{0.0f,0.88f,-1.25f},{width*0.95f,0.32f,1.75f},
-        bodyR*1.08f,bodyG*1.08f,bodyB*1.08f);
-    box(carVertices,{0.0f,1.13f,0.38f},{1.76f,0.76f,2.08f},
-        bodyR*0.92f,bodyG*0.92f,bodyB*0.92f);
-    box(carVertices,{0.0f,1.51f,0.28f},{1.50f,0.12f,1.30f},
-        bodyR*0.78f,bodyG*0.78f,bodyB*0.78f);
+    const float bodyY=selectedVehicle==0?0.54f:(selectedVehicle==2?0.63f:0.60f);
+    const float bodyHeight=selectedVehicle==0?0.40f:(selectedVehicle==2?0.54f:0.48f);
+    box(carVertices,{0.0f,bodyY,0.0f},{width,bodyHeight,length},bodyR,bodyG,bodyB);
+
+    if (selectedVehicle==0) {
+        // Centenario-inspired low wedge, long front deck and compact cabin.
+        box(carVertices,{0.0f,0.78f,-1.20f},{width*0.96f,0.22f,1.82f},
+            bodyR*1.08f,bodyG*1.08f,bodyB*1.08f);
+        box(carVertices,{0.0f,1.02f,0.42f},{1.58f,0.55f,1.72f},
+            bodyR*0.88f,bodyG*0.88f,bodyB*0.88f);
+        box(carVertices,{0.0f,1.30f,0.36f},{1.36f,0.08f,1.12f},
+            bodyR*0.72f,bodyG*0.72f,bodyB*0.72f);
+    } else if (selectedVehicle==1) {
+        // GT-R-style taller coupe cabin and broad rear quarters.
+        box(carVertices,{0.0f,0.88f,-1.20f},{width*0.97f,0.34f,1.78f},
+            bodyR*1.08f,bodyG*1.08f,bodyB*1.08f);
+        box(carVertices,{0.0f,1.13f,0.38f},{1.76f,0.76f,2.08f},
+            bodyR*0.92f,bodyG*0.92f,bodyB*0.92f);
+        box(carVertices,{0.0f,1.51f,0.28f},{1.50f,0.12f,1.30f},
+            bodyR*0.78f,bodyG*0.78f,bodyB*0.78f);
+    } else {
+        // Classic muscle profile: high beltline, upright roof and a longer hood.
+        box(carVertices,{0.0f,0.96f,-1.22f},{width*0.98f,0.40f,1.88f},
+            bodyR*1.05f,bodyG*1.05f,bodyB*1.05f);
+        box(carVertices,{0.0f,1.21f,0.42f},{1.80f,0.78f,1.92f},
+            bodyR*0.90f,bodyG*0.90f,bodyB*0.90f);
+        box(carVertices,{0.0f,1.60f,0.38f},{1.62f,0.13f,1.24f},
+            bodyR*0.76f,bodyG*0.76f,bodyB*0.76f);
+    }
 
     // Tinted glazing, pillars, mirrors and door seams.
-    box(carVertices,{0.0f,1.49f,-0.28f},{1.58f,0.30f,0.08f},0.10f,0.25f,0.32f);
-    box(carVertices,{0.0f,1.49f,1.04f},{1.54f,0.28f,0.08f},0.09f,0.22f,0.30f);
+    const float windowY=selectedVehicle==0?1.27f:(selectedVehicle==2?1.53f:1.49f);
+    const float windowHeight=selectedVehicle==0?0.22f:0.30f;
+    box(carVertices,{0.0f,windowY,-0.28f},{1.58f,windowHeight,0.08f},0.10f,0.25f,0.32f);
+    box(carVertices,{0.0f,windowY,1.04f},{1.54f,windowHeight,0.08f},0.09f,0.22f,0.30f);
     for (float side : {-1.0f,1.0f}) {
-        box(carVertices,{side*0.80f,1.12f,0.36f},{0.04f,0.52f,1.78f},
+        const float cabinY=selectedVehicle==0?1.03f:(selectedVehicle==2?1.22f:1.12f);
+        const float cabinHeight=selectedVehicle==0?0.40f:(selectedVehicle==2?0.57f:0.52f);
+        box(carVertices,{side*0.80f,cabinY,0.36f},{0.04f,cabinHeight,1.78f},
             bodyR*0.70f,bodyG*0.70f,bodyB*0.70f);
         box(carVertices,{side*0.91f,1.30f,0.34f},{0.035f,0.34f,0.72f},
             0.055f,0.16f,0.22f);
@@ -527,15 +553,22 @@ void buildCar() {
         box(carVertices,{-0.76f,1.28f,1.95f},{0.12f,0.52f,0.12f},0.10f,0.11f,0.12f);
         box(carVertices,{0.76f,1.28f,1.95f},{0.12f,0.52f,0.12f},0.10f,0.11f,0.12f);
         box(carVertices,{0.0f,1.56f,1.95f},{1.72f,0.12f,0.32f},0.10f,0.11f,0.12f);
+    } else if (selectedVehicle==0) {
+        box(carVertices,{0.0f,0.38f,-2.25f},{1.82f,0.07f,0.22f},
+            0.035f,0.04f,0.045f);
+        box(carVertices,{0.0f,0.72f,1.92f},{1.78f,0.10f,0.22f},
+            0.08f,0.09f,0.10f);
     } else {
         box(carVertices,{0.0f,0.44f,-2.25f},{1.55f,0.08f,0.16f},
             bodyR*0.70f,bodyG*0.70f,bodyB*0.70f);
+        box(carVertices,{0.0f,1.30f,1.96f},{1.85f,0.12f,0.26f},
+            bodyR*0.82f,bodyG*0.82f,bodyB*0.82f);
     }
 }
 
 void buildWheelMesh() {
     wheelVertices.clear();
-    const float radius=selectedVehicle==1?0.39f:0.43f;
+    const float radius=selectedVehicle==0?0.37f:(selectedVehicle==1?0.39f:0.45f);
     cylinderX(wheelVertices,{0.0f,0.0f,0.0f},radius,0.28f,0.035f,0.038f,0.042f);
     cylinderX(wheelVertices,{0.0f,0.0f,0.0f},radius*0.62f,0.30f,0.46f,0.49f,0.53f);
     cylinderX(wheelVertices,{0.0f,0.0f,0.0f},radius*0.43f,0.315f,0.12f,0.14f,0.17f);
@@ -546,7 +579,8 @@ Mat4 wheelModelMatrix(const nexus::VehicleState& state, int wheelIndex,
                       float steeringAngle) {
     const bool front=wheelIndex<2;
     const float side=(wheelIndex%2==0)?-1.0f:1.0f;
-    const float z=front?-1.42f:1.42f;
+    const float wheelbase=selectedVehicle==1?1.48f:(selectedVehicle==2?1.39f:1.35f);
+    const float z=front?-wheelbase:wheelbase;
     const float y=0.43f-state.suspensionCompression[static_cast<std::size_t>(wheelIndex)]+0.12f;
     Mat4 local=multiply(translation(side*1.06f,y,z),
         multiply(rotationY(front?steeringAngle:0.0f),rotationX(wheelRotationAngle)));
@@ -751,7 +785,12 @@ void destroyImportedCarGpu() {
 }
 
 bool uploadImportedCarGpu() {
-    if (!importedCarCpuReady || !importedCarGpuMeshes.empty()) return importedCarCpuReady;
+    if (!importedCarCpuReady) return false;
+    if (!importedCarGpuMeshes.empty()) return true;
+    if (importedCarAsset.primitives.empty()) {
+        LOGE("Detailed car GLB contains no renderable triangle primitives");
+        return false;
+    }
     importedImageTextures.assign(importedCarAsset.images.size(),0);
     for (std::size_t i=0;i<importedCarAsset.images.size();++i) {
         const auto& image=importedCarAsset.images[i];
@@ -849,8 +888,34 @@ bool uploadImportedCarGpu() {
     return !importedCarGpuMeshes.empty();
 }
 
+Mat4 importedCarNormalizationMatrix() {
+    if (!importedCarAsset.hasBounds) return identity();
+    const float minX=importedCarAsset.boundsMin[0];
+    const float minY=importedCarAsset.boundsMin[1];
+    const float minZ=importedCarAsset.boundsMin[2];
+    const float sizeX=importedCarAsset.boundsMax[0]-minX;
+    const float sizeY=importedCarAsset.boundsMax[1]-minY;
+    const float sizeZ=importedCarAsset.boundsMax[2]-minZ;
+    if (!std::isfinite(sizeX) || !std::isfinite(sizeY) || !std::isfinite(sizeZ) ||
+        sizeX<0.001f || sizeY<0.001f || sizeZ<0.001f) {
+        LOGE("Detailed car has invalid bounds; using unscaled model coordinates");
+        return identity();
+    }
+    // GLB is Y-up: preserve proportions and fit the model inside a 2.05 x 1.55 x 4.65 m envelope.
+    const float fitX=2.05f/sizeX;
+    const float fitY=1.55f/sizeY;
+    const float fitZ=4.65f/sizeZ;
+    const float fit=std::min(fitX,std::min(fitY,fitZ));
+    if (!std::isfinite(fit) || fit<=0.0f) return identity();
+    Mat4 uniformScale=identity();
+    uniformScale.v[0]=uniformScale.v[5]=uniformScale.v[10]=fit;
+    return multiply(translation(-(minX+sizeX*0.5f)*fit,-minY*fit,
+                                 -(minZ+sizeZ*0.5f)*fit),uniformScale);
+}
+
 void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state) {
-    const Mat4 mvp=multiply(vp,carModelMatrix(state));
+    const Mat4 model=multiply(carModelMatrix(state),importedCarNormalizationMatrix());
+    const Mat4 mvp=multiply(vp,model);
     glUniform1i(useTextureLocation,0);
     for (const ImportedGpuMesh& mesh:importedCarGpuMeshes) {
         if (!mesh.vao) continue;

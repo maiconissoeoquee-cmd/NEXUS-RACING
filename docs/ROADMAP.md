@@ -5,6 +5,8 @@
 - [x] Foundation 0.3: aligned NEXUS menu, region selector, garage/vehicle selector, driving HUD, km/h speedometer, gear indicator, multi-touch controls, handbrake drift model, host physics regression tests.
 - [x] Driving 0.4: four-corner suspension spring/damper response, front/rear tire slip curves with grip saturation, longitudinal and lateral load transfer, drivable-boundary collision response, per-vehicle handling profiles, and chassis pitch/roll rendering.
 - [ ] World 0.5 (core implemented; junction work remains): three separate 5.4 km closed circuits, deterministic curved route profiles, rolling 10-slot terrain/road chunk streaming, city/coast/mountain scenery and landmarks, track-edge collision, lap rollover, and locally saved per-track distance/laps. Physical branch/junction roads and seamless travel between regions remain open.
+- [x] Beta vehicle pass 0.56: three selectable vehicle identities with distinct procedural fallback silhouettes, matching in-game stats/handling profiles, automatic GLB bounds fitting, and a short fading "DESENVOLVIDO POR MAICON" startup credit.
+- [ ] Beta vehicle asset completion: package and validate the licensed Centenario GLB plus two additional authored vehicle models; add a true 3D garage/showroom and imported wheel-node animation. The current uploaded model binary is not present in the repository, so these asset gates remain open.
 - [x] Driving UX 0.55: procedural car-shell refinements, separate animated/steering wheels, smooth three-mode camera, larger multi-touch zones, garage performance stats, three-lap race flow, countdown, timing, results and free drive.
 - [ ] Content 0.6: glTF/GLB importer, verified detailed car models with interiors, PBR materials, LODs, audio, customization parts. Asset intake and license inventory started; see docs/ASSET_INTAKE.md.
 - [ ] Gameplay 0.7: traffic AI, additional race events and checkpoints, minimap from world data, garage economy and upgrades.
@@ -44,18 +46,20 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 ## GLB importer foundation
 
 - [x] Vendor cgltf 1.15 (MIT) and add a host-tested CPU loader for GLB triangle meshes, node world transforms, positions, normals, UV0, basic material factors, texture references, and scene bounds.
-- [ ] Next: Android AssetManager bridge, embedded image decoding, OpenGL ES texture/material path, model GPU buffers, and vehicle node animation. The current importer is not yet connected to live rendering.
+- [x] Android AssetManager bridge, embedded image decoding, base-color texture upload, indexed model GPU buffers, and optional vehicle rendering were added in Stage 5d. Runtime asset packaging, in-game alignment validation, imported wheel-node animation, and PBR lighting remain open.
 
 
 ## GLB texture foundation
 
 - [x] Preserve embedded image bytes and texture/image relationships during GLB CPU import.
 - [x] Add a host-testable RGBA image decoder.
-- [ ] Upload decoded textures to OpenGL ES and render imported materials in the driving scene.
+- [x] Upload decoded base-color textures to OpenGL ES and render imported materials in the driving scene when the optional GLB is packaged.
+- [ ] Extend material support to metallic/roughness, normal/emissive maps, alpha modes, and physically based lighting.
 
 
 ## Android asset bridge foundation
 
 - [x] Wire Java AssetManager to native renderer.
 - [x] Add optional GLB mesh and base-color texture GPU upload, with procedural fallback and GL context-loss cleanup.
-- [ ] Package the optimized licensed Lamborghini GLB at the documented asset path, verify alignment on a device, and add node-based wheel animation and physically based material lighting.
+- [ ] Package the optimized licensed Lamborghini GLB at the documented asset path and verify its alignment on a device.
+- [ ] Add node-based wheel animation and physically based material lighting.
