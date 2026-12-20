@@ -25,8 +25,10 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         gamePreferences = getSharedPreferences("nexus_racing", MODE_PRIVATE);
         int savedRegion = Math.max(0, Math.min(2, gamePreferences.getInt("selected_region", 0)));
         int savedVehicle = Math.max(0, Math.min(2, gamePreferences.getInt("selected_vehicle", 0)));
+        int savedQuality = Math.max(0, Math.min(3, gamePreferences.getInt("graphics_quality", 2)));
         surface.selectMap(savedRegion);
         surface.selectVehicle(savedVehicle);
+        surface.setGraphicsQuality(savedQuality);
         surface.setGamePaused(true);
     }
 
@@ -66,6 +68,12 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     }
     @Override public void onGaragePreviewChanged(boolean enabled) {
         if (surface!=null) surface.setGaragePreview(enabled);
+    }
+
+    @Override public void onGraphicsQualityChanged(int quality) {
+        int safeQuality = Math.max(0, Math.min(3, quality));
+        if (gamePreferences != null) gamePreferences.edit().putInt("graphics_quality", safeQuality).apply();
+        if (surface != null) surface.setGraphicsQuality(safeQuality);
     }
 
     @Override public void onPauseChanged(boolean paused) {

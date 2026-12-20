@@ -29,6 +29,7 @@ struct Vec3 { float x, y, z; };
 struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
 struct ImportedVertex { float x,y,z,r,g,b,u,v; };
+struct ScreenVertex { float x,y,z,r,g,b,u,v; };
 struct ImportedGpuMesh {
     GLuint vao=0,vbo=0,ebo=0,texture=0;
     GLsizei indexCount=0;
@@ -44,9 +45,15 @@ GLuint carVao = 0, carVbo = 0;
 GLuint wheelVao = 0, wheelVbo = 0;
 GLuint smokeVao = 0, smokeVbo = 0;
 GLuint garagePlatformVao = 0, garagePlatformVbo = 0;
+GLuint sceneFramebuffer = 0, sceneColorTexture = 0, sceneDepthBuffer = 0;
+GLuint screenQuadVao = 0, screenQuadVbo = 0;
+int sceneRenderWidth = 0, sceneRenderHeight = 0;
+int graphicsQuality = 2; // 0 low, 1 medium, 2 high, 3 extreme
 GLint mvpLocation = -1;
 GLint useTextureLocation = -1;
 GLint baseColorSamplerLocation = -1;
+GLint graphicsQualityLocation = -1;
+GLint presentPassLocation = -1;
 AAssetManager* androidAssetManager = nullptr;
 nexus::assets::GltfAsset importedCarAsset;
 bool importedCarCpuReady = false;
@@ -82,6 +89,8 @@ std::vector<Vertex> garageFloorVertices;
 std::chrono::steady_clock::time_point previousFrame;
 
 void destroyImportedCarGpu();
+void destroySceneFramebuffer();
+void recreateSceneFramebuffer();
 void setMvp(const Mat4& mvp);
 
 Vec3 add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
@@ -631,16 +640,37 @@ layout(location=2) in vec2 aUv;
 uniform mat4 uMvp;
 out vec3 vColor;
 out vec2 vUv;
-void main(){ vColor=aColor; vUv=aUv; gl_Position=uMvp*vec4(aPosition,1.0); }
+out vec3 vPosition;
+void main(){ vColor=aColor; vUv=aUv; vPosition=aPosition; gl_Position=uMvp*vec4(aPosition,1.0); }
 )GLSL";
 const char* fragmentShaderSource=R"GLSL(#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 vColor;
 in vec2 vUv;
+in vec3 vPosition;
 uniform sampler2D uBaseColorTexture;
 uniform int uUseBaseColorTexture;
+uniform int uGraphicsQuality;
+uniform int uPresentPass;
 out vec4 outColor;
-void main(){ vec4 base=vec4(vColor,1.0); if(uUseBaseColorTexture==1) base*=texture(uBaseColorTexture,vUv); outColor=base; }
+void main(){
+    vec4 base=vec4(vColor,1.0);
+    if(uUseBaseColorTexture==1) base*=texture(uBaseColorTexture,vUv);
+    if(uPresentPass==0){
+        vec3 normal=cross(dFdx(vPosition),dFdy(vPosition));
+        float normalLength=max(length(normal),0.0001);
+        normal/=normalLength;
+        if(!gl_FrontFacing) normal=-normal;
+        vec3 lightDirection=normalize(vec3(-0.35,0.82,0.45));
+        float diffuse=max(dot(normal,lightDirection),0.0);
+        base.rgb*=0.72+0.28*diffuse;
+        if(uGraphicsQuality>=3){
+            float luma=dot(base.rgb,vec3(0.2126,0.7152,0.0722));
+            base.rgb=mix(vec3(luma),base.rgb,1.045);
+        }
+    }
+    outColor=base;
+}
 )GLSL";
 void uploadVertices(GLuint buffer, const std::vector<Vertex>& vertices, GLenum usage) {
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -688,6 +718,99 @@ bool updateMesh(GLuint meshVao, GLuint meshVbo,
     return true;
 }
 
+void destroySceneFramebuffer() {
+    if (sceneFramebuffer) glDeleteFramebuffers(1,&sceneFramebuffer);
+    if (sceneColorTexture) glDeleteTextures(1,&sceneColorTexture);
+    if (sceneDepthBuffer) glDeleteRenderbuffers(1,&sceneDepthBuffer);
+    if (screenQuadVao) glDeleteVertexArrays(1,&screenQuadVao);
+    if (screenQuadVbo) glDeleteBuffers(1,&screenQuadVbo);
+    sceneFramebuffer=sceneColorTexture=sceneDepthBuffer=0;
+    screenQuadVao=screenQuadVbo=0;
+    sceneRenderWidth=sceneRenderHeight=0;
+}
+
+void recreateSceneFramebuffer() {
+    destroySceneFramebuffer();
+    if (program==0 || surfaceWidth<1 || surfaceHeight<1) return;
+    const float scales[4]={0.56f,0.72f,0.88f,1.0f};
+    float scaleFactor=scales[std::clamp(graphicsQuality,0,3)];
+    const float requestedPixels=static_cast<float>(surfaceWidth)*
+        static_cast<float>(surfaceHeight)*scaleFactor*scaleFactor;
+    constexpr float kMaxRenderPixels=4.0e6f;
+    if (requestedPixels>kMaxRenderPixels)
+        scaleFactor*=std::sqrt(kMaxRenderPixels/requestedPixels);
+    const float maxDimension=static_cast<float>(std::max(surfaceWidth,surfaceHeight));
+    if (maxDimension*scaleFactor>2560.0f) scaleFactor=2560.0f/maxDimension;
+    sceneRenderWidth=std::max(1,static_cast<int>(std::lround(surfaceWidth*scaleFactor)));
+    sceneRenderHeight=std::max(1,static_cast<int>(std::lround(surfaceHeight*scaleFactor)));
+
+    glGenFramebuffers(1,&sceneFramebuffer);
+    glGenTextures(1,&sceneColorTexture);
+    glGenRenderbuffers(1,&sceneDepthBuffer);
+    if (!sceneFramebuffer || !sceneColorTexture || !sceneDepthBuffer) {
+        LOGE("Could not allocate graphics-quality framebuffer; using native backbuffer");
+        destroySceneFramebuffer();
+        return;
+    }
+    glBindTexture(GL_TEXTURE_2D,sceneColorTexture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,sceneRenderWidth,sceneRenderHeight,
+                 0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+
+    glBindRenderbuffer(GL_RENDERBUFFER,sceneDepthBuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,
+                          sceneRenderWidth,sceneRenderHeight);
+    glBindFramebuffer(GL_FRAMEBUFFER,sceneFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,
+                           sceneColorTexture,0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,
+                              GL_RENDERBUFFER,sceneDepthBuffer);
+    const GLenum status=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    glBindTexture(GL_TEXTURE_2D,0);
+    glBindRenderbuffer(GL_RENDERBUFFER,0);
+    if (status!=GL_FRAMEBUFFER_COMPLETE) {
+        LOGE("Graphics-quality framebuffer incomplete (0x%x); using native backbuffer",status);
+        destroySceneFramebuffer();
+        return;
+    }
+
+    const ScreenVertex quad[6]={
+        {-1.0f,-1.0f,0.0f,1.0f,1.0f,1.0f,0.0f,0.0f},
+        { 1.0f,-1.0f,0.0f,1.0f,1.0f,1.0f,1.0f,0.0f},
+        { 1.0f, 1.0f,0.0f,1.0f,1.0f,1.0f,1.0f,1.0f},
+        {-1.0f,-1.0f,0.0f,1.0f,1.0f,1.0f,0.0f,0.0f},
+        { 1.0f, 1.0f,0.0f,1.0f,1.0f,1.0f,1.0f,1.0f},
+        {-1.0f, 1.0f,0.0f,1.0f,1.0f,1.0f,0.0f,1.0f}
+    };
+    glGenVertexArrays(1,&screenQuadVao);
+    glGenBuffers(1,&screenQuadVbo);
+    if (!screenQuadVao || !screenQuadVbo) {
+        LOGE("Could not allocate framebuffer presentation mesh; using direct rendering");
+        destroySceneFramebuffer();
+        return;
+    }
+    glBindVertexArray(screenQuadVao);
+    glBindBuffer(GL_ARRAY_BUFFER,screenQuadVbo);
+    glBufferData(GL_ARRAY_BUFFER,sizeof(quad),quad,GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(ScreenVertex),
+                          reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(ScreenVertex),
+                          reinterpret_cast<void*>(3*sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(ScreenVertex),
+                          reinterpret_cast<void*>(6*sizeof(float)));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    LOGI("Graphics quality %d: internal render %dx%d",graphicsQuality,
+         sceneRenderWidth,sceneRenderHeight);
+}
+
 bool syncWorldChunks(float worldZ) {
     const float progress=nexus::TrackProgressFromZ(worldZ);
     const int center=static_cast<int>(std::floor(progress/nexus::kWorldChunkLengthMeters));
@@ -722,6 +845,7 @@ void invalidateWorldChunks() {
 }
 
 void destroyGpuResources() {
+    destroySceneFramebuffer();
     for (WorldChunk& chunk : worldChunks) {
         if (chunk.vao) glDeleteVertexArrays(1,&chunk.vao);
         if (chunk.vbo) glDeleteBuffers(1,&chunk.vbo);
@@ -747,6 +871,8 @@ void destroyGpuResources() {
     mvpLocation = -1;
     useTextureLocation = -1;
     baseColorSamplerLocation = -1;
+    graphicsQualityLocation = -1;
+    presentPassLocation = -1;
 }
 
 bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
@@ -1058,9 +1184,11 @@ void updateGarageCamera(float dt) {
 }
 
 Mat4 viewProjection(const nexus::VehicleState&) {
+    const float farPlaneByQuality[4]={700.0f,1000.0f,1450.0f,1800.0f};
+    const float farPlane=farPlaneByQuality[std::clamp(graphicsQuality,0,3)];
     const Mat4 projection=perspective(65.0f*kPi/180.0f,
         static_cast<float>(surfaceWidth)/static_cast<float>(std::max(1,surfaceHeight)),
-        0.1f,1800.0f);
+        0.1f,farPlane);
     return multiply(projection,lookAt(smoothedCameraEye,smoothedCameraTarget,
                                       {0.0f,1.0f,0.0f}));
 }
@@ -1068,11 +1196,14 @@ void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
     if (!state.drifting) return;
     static std::vector<Vertex> smoke;
     smoke.clear();
-    if (smoke.capacity() < 30) smoke.reserve(30);
+    const int smokeCountByQuality[4]={0,3,5,8};
+    const int smokeCount=smokeCountByQuality[std::clamp(graphicsQuality,0,3)];
+    if (smokeCount==0) return;
+    if (smoke.capacity() < 48) smoke.reserve(48);
     const Vec3 forward=forwardVector(state.yaw);
     const Vec3 right=rightVector(state.yaw);
     const Vec3 rear=add(Vec3{state.x,0.02f,state.z},scale(forward,2.05f));
-    for (int i=0;i<5;++i) {
+    for (int i=0;i<smokeCount;++i) {
         const float spread=static_cast<float>(i)*0.38f;
         const Vec3 center=add(rear,add(scale(right,(i%2==0?1.0f:-1.0f)*(0.8f+spread)),
                                        scale(forward,spread)));
@@ -1113,8 +1244,14 @@ void drawScene(const nexus::VehicleState& state, float steering) {
         return;
     }
     setMvp(vp);
+    const float progress=nexus::TrackProgressFromZ(state.z);
+    const int centerChunk=static_cast<int>(std::floor(progress/nexus::kWorldChunkLengthMeters));
+    const int aheadByQuality[4]={2,4,6,8};
+    const int maxAhead=aheadByQuality[std::clamp(graphicsQuality,0,3)];
     for (const WorldChunk& chunk : worldChunks) {
-        if (chunk.vao==0) continue;
+        if (chunk.vao==0 || chunk.segmentIndex==std::numeric_limits<int>::min()) continue;
+        const int relative=chunk.segmentIndex-centerChunk;
+        if (relative < -1 || relative > maxAhead) continue;
         glBindVertexArray(chunk.vao);
         glDrawArrays(GL_TRIANGLES,0,chunk.vertexCount);
     }
@@ -1198,6 +1335,8 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     mvpLocation=glGetUniformLocation(program,"uMvp");
     useTextureLocation=glGetUniformLocation(program,"uUseBaseColorTexture");
     baseColorSamplerLocation=glGetUniformLocation(program,"uBaseColorTexture");
+    graphicsQualityLocation=glGetUniformLocation(program,"uGraphicsQuality");
+    presentPassLocation=glGetUniformLocation(program,"uPresentPass");
     if (mvpLocation < 0) {
         LOGE("Required uMvp shader uniform was not found");
         destroyGpuResources();
@@ -1206,6 +1345,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     glUseProgram(program);
     if (useTextureLocation>=0) glUniform1i(useTextureLocation,0);
     if (baseColorSamplerLocation>=0) glUniform1i(baseColorSamplerLocation,0);
+    if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     {
@@ -1238,6 +1378,7 @@ Java_com_nexus_racing_NativeRenderer_nativeResize(JNIEnv*,jclass,jint w,jint h) 
     surfaceWidth=std::max(1,static_cast<int>(w));
     surfaceHeight=std::max(1,static_cast<int>(h));
     glViewport(0,0,surfaceWidth,surfaceHeight);
+    recreateSceneFramebuffer();
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
@@ -1290,9 +1431,37 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     if (!garagePreview) syncWorldChunks(stateSnapshot.z);
     if (garagePreview) glClearColor(0.018f,0.025f,0.038f,1.0f);
     else applyMapSky();
+    const bool offscreen=sceneFramebuffer!=0;
+    if (offscreen) {
+        glBindFramebuffer(GL_FRAMEBUFFER,sceneFramebuffer);
+        glViewport(0,0,sceneRenderWidth,sceneRenderHeight);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        glViewport(0,0,surfaceWidth,surfaceHeight);
+    }
+    glEnable(GL_DEPTH_TEST);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glUseProgram(program);
+    if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
+    if (presentPassLocation>=0) glUniform1i(presentPassLocation,0);
     drawScene(stateSnapshot,steeringSnapshot);
+    if (offscreen && screenQuadVao!=0 && sceneColorTexture!=0) {
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        glViewport(0,0,surfaceWidth,surfaceHeight);
+        glDisable(GL_DEPTH_TEST);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,sceneColorTexture);
+        if (useTextureLocation>=0) glUniform1i(useTextureLocation,1);
+        if (presentPassLocation>=0) glUniform1i(presentPassLocation,1);
+        setMvp(identity());
+        glBindVertexArray(screenQuadVao);
+        glDrawArrays(GL_TRIANGLES,0,6);
+        glBindVertexArray(0);
+        glBindTexture(GL_TEXTURE_2D,0);
+        if (useTextureLocation>=0) glUniform1i(useTextureLocation,0);
+        if (presentPassLocation>=0) glUniform1i(presentPassLocation,0);
+        glEnable(GL_DEPTH_TEST);
+    }
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSetInput(JNIEnv*,jclass,jfloat steering,
@@ -1362,6 +1531,12 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
             uploadImportedCarGpu();
     }
     LOGI("Selected vehicle: %d",safeVehicle);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSetGraphicsQuality(JNIEnv*,jclass,jint quality) {
+    graphicsQuality=std::clamp(static_cast<int>(quality),0,3);
+    if (program!=0) recreateSceneFramebuffer();
+    LOGI("Graphics preset selected: %d",graphicsQuality);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeSetGaragePreview(JNIEnv*,jclass,jboolean enabled) {

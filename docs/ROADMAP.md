@@ -12,7 +12,8 @@
 - [x] Driving UX 0.55: procedural car-shell refinements, separate animated/steering wheels, smooth three-mode camera, larger multi-touch zones, garage performance stats, three-lap race flow, countdown, timing, results and free drive.
 - [ ] Content 0.6: glTF/GLB importer, verified detailed car models with interiors, PBR materials, LODs, audio, customization parts. Asset intake and license inventory started; see docs/ASSET_INTAKE.md.
 - [ ] Gameplay 0.7: traffic AI, additional race events and checkpoints, minimap from world data, garage economy and upgrades.
-- [ ] Atmosphere 0.8: dynamic weather, wet-road response, day/night cycle, shadows, reflections and device quality tiers.
+- [x] Graphics 0.61: persistent Low/Medium/High/Extreme presets, internal-resolution framebuffer scaling with native-backbuffer fallback, quality-based streamed world draw distance, drift-effect density, and directional face lighting.
+- [ ] Atmosphere 0.8: dynamic weather, wet-road response, day/night cycle, production shadow maps, reflections, PBR materials, and real-device profiling.
 - [ ] Online 0.9: server-authoritative sessions, matchmaking, state replication, interpolation, reconnect and anti-cheat boundaries.
 - [ ] Release 1.0: device matrix testing, profiling, crash reporting, signed release build, asset attribution audit and Play Store compliance.
 
@@ -65,3 +66,20 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 - [x] Add optional GLB mesh and base-color texture GPU upload, with procedural fallback and GL context-loss cleanup.
 - [ ] Package the optimized licensed Lamborghini GLB at the documented asset path and verify its alignment on a device.
 - [ ] Add node-based wheel animation and physically based material lighting.
+
+## Graphics 0.61 — beta settings
+
+- The settings screen exposes four persisted presets. Low/Medium/High/Extreme use progressively higher internal render scales (0.56, 0.72, 0.88 and 1.0), subject to a 4-megapixel render-target budget and 2560-pixel maximum dimension.
+- The scene renders to a GLES 3 framebuffer and is upscaled to the display. If framebuffer allocation or completeness fails, rendering safely falls back to the native backbuffer.
+- World chunk visibility and drift-smoke density respond to the selected preset. The shader applies a directional face-lighting pass and a subtle high-preset color treatment.
+- This is an actual performance/quality selector, not a device benchmark. Exact FPS, thermal behavior, and visual quality still need to be checked on physical Android devices.
+- The current renderer does not yet implement HDR environment sampling, PBR, shadow maps, screen-space reflections, or dynamic weather.
+
+## Beta readiness — current handoff
+
+- [x] Three selectable 5.4 km routes, free drive, three-lap race, results and local records.
+- [x] Three selectable vehicle profiles, three camera modes, multitouch steering/throttle/brake/handbrake.
+- [x] Persistent graphics presets and safe framebuffer fallback.
+- [x] Startup credit screen: “DESENVOLVIDO POR MAICON”, fading into the menu.
+- [ ] Add the two licensed GLB binaries to the Android models assets folder before calling detailed vehicle assets integrated. Until then the game keeps its procedural vehicle fallbacks.
+- [ ] Complete the Android emulator build/launch workflow and physical-device playtest before distributing the beta.

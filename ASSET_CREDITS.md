@@ -44,11 +44,14 @@ This file records third-party assets considered for inclusion. Only assets with 
 - License: CC0, as stated in License.txt inside the supplied ZIP.
 - Planned use: road props, signs, barriers, and other appropriate roadside assets.
 
-## Held from release
+## Environment asset provenance
 
 ### Docklands 02 4K EXR
-- File supplied: docklands_02_4k.exr
-- Status: HOLD. The file itself does not establish its source or redistribution license. Do not package or ship it until the original source and license are recorded.
+- Creator: Savva Zakharov
+- Source: https://polyhaven.com/a/docklands_02
+- License: CC0, as listed on the original Poly Haven asset page.
+- Status: inspected and license verified; not yet converted to a runtime panorama or packaged in the Android asset bundle.
+- Planned use: optional background/environment reference for the urban region after conversion to a compact mobile-friendly texture.
 
 ## Distribution rules
 

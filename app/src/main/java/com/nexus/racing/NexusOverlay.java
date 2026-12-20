@@ -25,6 +25,7 @@ final class NexusOverlay extends View {
         void onPauseChanged(boolean paused);
         void onExitRequested();
         void onGaragePreviewChanged(boolean enabled);
+        void onGraphicsQualityChanged(int quality);
     }
 
     private static final int HOME = 0;
@@ -34,6 +35,7 @@ final class NexusOverlay extends View {
     private static final int PAUSE = 4;
     private static final int FINISHED = 5;
     private static final int INTRO = 6;
+    private static final int SETTINGS = 7;
 
     private static final String[] MAP_NAMES = {
         "CIDADE NEON", "COSTA DOURADA", "SERRA VELOZ"
@@ -60,6 +62,12 @@ final class NexusOverlay extends View {
     private final long introStartMs = SystemClock.uptimeMillis();
     private int selectedMap = 0;
     private int selectedVehicle = 0;
+    private int graphicsQuality = 2;
+    private static final String[] GRAPHICS_NAMES = {"BAIXO", "MÉDIO", "ALTO", "EXTREMO"};
+    private static final String[] GRAPHICS_HINTS = {
+        "Mais leve • melhor FPS", "Equilíbrio visual e desempenho",
+        "Mais detalhes e nitidez", "Resolução máxima disponível"
+    };
     private float speedKmh = 0.0f;
     private float driftAngle = 0.0f;
     private float gear = 1.0f;
@@ -170,6 +178,7 @@ final class NexusOverlay extends View {
         SharedPreferences preferences = context.getSharedPreferences("nexus_racing", Context.MODE_PRIVATE);
         selectedMap = Math.max(0, Math.min(2, preferences.getInt("selected_region", 0)));
         selectedVehicle = Math.max(0, Math.min(2, preferences.getInt("selected_vehicle", 0)));
+        graphicsQuality = Math.max(0, Math.min(3, preferences.getInt("graphics_quality", 2)));
         // Keep the overlay on Android's normal hardware-accelerated Canvas path.
         startTelemetry();
         handler.postDelayed(introTick, 16L);
@@ -263,6 +272,13 @@ final class NexusOverlay extends View {
     private RectF homeFreeDriveRect() { return new RectF(w()*0.075f,h()*0.64f,w()*0.36f,h()*0.73f); }
     private RectF homeMapRect() { return new RectF(w()*0.075f,h()*0.74f,w()*0.36f,h()*0.83f); }
     private RectF homeGarageRect() { return new RectF(w()*0.075f,h()*0.84f,w()*0.36f,h()*0.93f); }
+    private RectF homeSettingsRect() { return new RectF(w()*0.79f,h()*0.075f,w()*0.94f,h()*0.17f); }
+    private RectF graphicsOptionRect(int index) {
+        int column=index%2, row=index/2;
+        float left=w()*(0.16f+column*0.36f), top=h()*(0.34f+row*0.23f);
+        return new RectF(left,top,left+w()*0.30f,top+h()*0.17f);
+    }
+    private RectF settingsApplyRect() { return new RectF(w()*0.69f,h()*0.83f,w()*0.93f,h()*0.93f); }
     private RectF mapCard(int index) {
         float left = w()*(0.065f + index*0.295f);
         return new RectF(left,h()*0.31f,left+w()*0.27f,h()*0.75f);
@@ -284,6 +300,7 @@ final class NexusOverlay extends View {
         if (w() <= 0.0f || h() <= 0.0f) return;
         switch (screen) {
             case MAPS: drawMaps(canvas); break;
+            case SETTINGS: drawSettings(canvas); break;
             case GARAGE: drawGarage(canvas); break;
             case DRIVE: drawDriveHud(canvas); break;
             case PAUSE: drawPause(canvas); break;
@@ -332,6 +349,7 @@ final class NexusOverlay extends View {
         button(c,homeFreeDriveRect(),"TREINO LIVRE",false);
         button(c,homeMapRect(),"ESCOLHER MAPA",false);
         button(c,homeGarageRect(),"GARAGEM  •  " + CAR_NAMES[selectedVehicle],false);
+        button(c,homeSettingsRect(),"GRÁFICOS  •  " + GRAPHICS_NAMES[graphicsQuality],false);
 
         // Stylized vector car and tachometer echo the supplied black/red racing artwork.
         drawHeroCar(c,w()*0.68f,h()*0.58f,1.0f);
@@ -442,6 +460,34 @@ final class NexusOverlay extends View {
         }
         button(c,backRect(),"VOLTAR",false);
         button(c,mapConfirmRect(),"CONFIRMAR MAPA",true);
+    }
+
+    private void drawSettings(Canvas c) {
+        fill(paint,0xE900070F);
+        c.drawRect(0,0,w(),h(),paint);
+        drawBrand(c,w()*0.065f,h()*0.16f,31.0f);
+        text(c,"CONFIGURAÇÃO GRÁFICA",w()*0.065f,h()*0.255f,18.0f,
+             0xFFF0F3F7,true,Paint.Align.LEFT);
+        text(c,"Escolha o equilíbrio entre qualidade e desempenho.",
+             w()*0.065f,h()*0.29f,9.5f,0xFFB7C2CE,false,Paint.Align.LEFT);
+        for (int i=0;i<4;i++) {
+            RectF r=graphicsOptionRect(i);
+            boolean active=graphicsQuality==i;
+            panel(c,r,active?0xEE263342:0xDD101923,13.0f);
+            stroke(paint,active?0xFFFF4652:0x667F91A4,active?2.6f*unit():1.1f*unit());
+            c.drawRoundRect(r,13.0f*unit(),13.0f*unit(),paint);
+            text(c,GRAPHICS_NAMES[i],r.centerX(),r.top+r.height()*0.43f,15.0f,
+                 active?0xFFFF6972:0xFFF0F3F7,true,Paint.Align.CENTER);
+            text(c,GRAPHICS_HINTS[i],r.centerX(),r.top+r.height()*0.70f,8.2f,
+                 0xFFB8C4D0,false,Paint.Align.CENTER);
+        }
+        String resolution=graphicsQuality==0?"Renderização reduzida • efeitos leves":
+            graphicsQuality==1?"Renderização balanceada":
+            graphicsQuality==2?"Renderização alta":
+            "Renderização na resolução nativa";
+        text(c,resolution,w()*0.50f,h()*0.80f,9.0f,0xFFFFA0A5,true,Paint.Align.CENTER);
+        button(c,backRect(),"VOLTAR",false);
+        button(c,settingsApplyRect(),"APLICAR",true);
     }
 
     private void drawMapThumbnail(Canvas c, RectF r, int map) {
@@ -728,6 +774,27 @@ final class NexusOverlay extends View {
             } else if (inside(homeGarageRect(),x,y)) {
                 screen=GARAGE;
                 listener.onGaragePreviewChanged(true);
+            } else if (inside(homeSettingsRect(),x,y)) {
+                screen=SETTINGS;
+            }
+        } else if (screen==SETTINGS) {
+            if (inside(backRect(),x,y) || inside(settingsApplyRect(),x,y)) {
+                SharedPreferences preferences=getContext().getSharedPreferences(
+                    "nexus_racing",Context.MODE_PRIVATE);
+                preferences.edit().putInt("graphics_quality",graphicsQuality).apply();
+                listener.onGraphicsQualityChanged(graphicsQuality);
+                screen=HOME;
+            } else {
+                for (int i=0;i<4;i++) {
+                    if (inside(graphicsOptionRect(i),x,y)) {
+                        graphicsQuality=i;
+                        SharedPreferences preferences=getContext().getSharedPreferences(
+                            "nexus_racing",Context.MODE_PRIVATE);
+                        preferences.edit().putInt("graphics_quality",graphicsQuality).apply();
+                        listener.onGraphicsQualityChanged(graphicsQuality);
+                        break;
+                    }
+                }
             }
         } else if (screen==MAPS) {
             if (inside(backRect(),x,y)) screen=HOME;

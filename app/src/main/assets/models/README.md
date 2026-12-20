@@ -8,3 +8,7 @@ The native renderer supports two optional GLB vehicle slots:
 Place the licensed files in this directory using the exact names above. The renderer loads only the currently selected detailed model to limit simultaneous CPU/GPU memory use. If a file is absent, malformed, or fails GPU upload, the matching procedural vehicle remains available as a fallback.
 
 The supplied Centenario and V12 models are recorded as CC BY 4.0 in the repository-level ASSET_CREDITS.md. Preserve creator/source attribution and indicate modifications in release credits before distributing builds. Keep source ZIP archives and unrelated assets outside the runtime asset bundle.
+
+## Beta packaging status
+
+The GLB importer and Android AssetManager bridge are present, but the licensed Centenario and V12 binary files must be included at the exact paths above for the detailed models to appear in a build. Without those files, the game intentionally shows its procedural fallbacks. Do not treat the optional engine-only GLB as a complete vehicle model.

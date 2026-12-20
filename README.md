@@ -81,3 +81,11 @@ The GLB CPU importer also preserves embedded images and maps base-color texture 
 
 
 The Android renderer supports optional detailed vehicles at app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb and app/src/main/assets/models/fictional_supercar_-_v12_goblin.glb. It loads only the selected model, fits its bounds into the game vehicle space, and uses the V12 named wheel nodes for roll/front steering. The GLB binaries are still outside the repository asset bundle, so the procedural fallbacks remain active until the two files are packaged and visually validated on Android. The third Muscle Classic remains procedural.
+
+## Beta graphics and play modes
+
+The beta menu now includes a graphics-settings screen with four persistent presets: Low, Medium, High and Extreme. The presets adjust internal GLES render resolution, streamed world draw distance, camera far clipping and drift-effect density. A native-resolution backbuffer fallback is used if the offscreen framebuffer cannot be created.
+
+The current world slice contains three separate 5.4 km circuits, a three-lap race, free drive, three camera modes, multi-touch steering/throttle/brake/handbrake, a 3D garage preview and locally saved records. The current lighting is stylized directional GLES lighting; it is not a production PBR/HDR pipeline.
+
+The Centenario and V12 GLB importer slots are implemented, but the two binary models are not yet packaged in the repository's Android assets. Until they are added under app/src/main/assets/models with the exact names listed in that folder's README, the game uses procedural fallback vehicles. The uploaded engine-only model is not a complete exterior car model.
