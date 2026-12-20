@@ -13,7 +13,13 @@ int main(){
  assert(std::fabs(s.z-z)<0.0001f);
  in={}; in.lookDelta=0.25f; nexus::StepPlayer(s,in,0.016f,0); assert(s.yaw>0.0f);
  nexus::ResetPlayer(s,1000.0f,-100.0f,0.0f); in={}; nexus::StepPlayer(s,in,0.016f,0);
- assert(std::fabs(nexus::TrackLateralOffset(0,s.x,s.z))<=72.01f);
+ assert(std::fabs(nexus::TrackLateralOffset(0,s.x,s.z))<=90.01f);
+ const nexus::TrackSample city=nexus::SampleTrack(0,18.0f);
+ const float normal=std::sqrt(1.0f+city.centerSlopePerProgress*city.centerSlopePerProgress);
+ nexus::ResetPlayer(s,city.centerX+26.2f*normal,-18.0f,0.0f);
+ in={}; nexus::StepPlayer(s,in,0.016f,0);
+ const float resolvedLateral=nexus::TrackLateralOffset(0,s.x,s.z);
+ assert(resolvedLateral>31.0f && resolvedLateral<34.0f);
  nexus::ResetPlayer(s,0.0f,0.0f,0.0f); in={}; in.forward=100.0f; in.strafe=100.0f;
  nexus::StepPlayer(s,in,0.05f,1);
  assert(std::isfinite(s.x)&&std::isfinite(s.z)&&s.z<=0.0f&&s.z>=-nexus::kTrackLengthMeters);

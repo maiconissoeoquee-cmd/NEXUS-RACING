@@ -97,6 +97,31 @@ int main() {
                bounds.roadHalfWidthMeters);
     }
 
+    // City building footprints are solid, but the main road remains clear.
+    const TrackSample city = SampleTrack(0, 18.0f);
+    const float cityNormal = std::sqrt(1.0f +
+        city.centerSlopePerProgress * city.centerSlopePerProgress);
+    float buildingX = city.centerX + 26.2f * cityNormal;
+    float buildingZ = -18.0f;
+    assert(ResolveCityBuildingCollision(buildingX, buildingZ));
+    const float sidewalkOffset = TrackLateralOffset(0, buildingX, buildingZ);
+    assert(sidewalkOffset > 31.0f && sidewalkOffset < 34.0f);
+
+    float clearRoadX = city.centerX;
+    float clearRoadZ = -18.0f;
+    assert(!ResolveCityBuildingCollision(clearRoadX, clearRoadZ));
+
+    // A car entering a building footprint loses speed and records a collision.
+    TrackBounds cityBounds;
+    cityBounds.minX = -96.0f; cityBounds.maxX = 96.0f;
+    cityBounds.minZ = -kTrackLengthMeters; cityBounds.maxZ = 0.0f;
+    cityBounds.cityBuildingCollision = true;
+    VehicleState cityCar;
+    cityCar.x = city.centerX + 26.2f * cityNormal;
+    cityCar.z = -18.0f; cityCar.speed = 16.0f;
+    StepVehicle(cityCar, DriveInput{}, 0, 0.016f, cityBounds);
+    assert(cityCar.collided && cityCar.speed < 8.0f);
+
     std::cout << "NEXUS track world tests passed\n";
     return 0;
 }
