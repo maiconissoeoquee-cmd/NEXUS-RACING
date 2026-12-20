@@ -64,9 +64,9 @@ The GLB parser is in app/src/main/cpp/gltf_asset.* and its upstream dependency/l
 - [ ] The Centenario and V12 binary files are not yet committed under their Android assets paths; until those binaries are packaged, the game will continue to show procedural fallbacks. Android/device visual verification is still required.
 
 
-## NEXUS RACING beta asset package (integrated)
+## NEXUS RACING beta asset package (prepared, not yet committed)
 
-The beta package includes the supplied V12 Goblin exterior as the single default detailed player car. It preserves the four named wheel nodes used by the existing wheel roll/front-steering code. The GLB was optimized for the current GLES importer: body base-color only, 1024×512 JPEG, compact normalized normals/UVs and 16-bit indices where valid; the unsupported shadow mesh and specular-glossiness extension were removed and converted to standard metallic-roughness materials.
+A ready-to-import package is available as a separate archive. The feature branch already selects the V12 Goblin as the single beta car, and extends the city renderer to mix in three Downtown building variants. The optimized model binaries are not yet stored in this GitHub branch, so builds will still use procedural car/city fallbacks until the archive is placed under tools/assets/NEXUS-RACING-BETA-ASSETS.tar.xz. It preserves the four named wheel nodes used by the existing wheel roll/front-steering code. The GLB was optimized for the current GLES importer: body base-color only, 1024×512 JPEG, compact normalized normals/UVs and 16-bit indices where valid; the unsupported shadow mesh and specular-glossiness extension were removed and converted to standard metallic-roughness materials.
 
 The supplied Downtown City MegaKit contributes three complete building variants (large, medium, small). Each was converted to GLB with base-color textures only, 256 px texture cap, compact normal/UV streams, and is instanced into the city facade grid. Other existing CC0 Brazilian city and traffic assets remain as fallbacks and street dressing. The compressed package is expanded by tools/prepare_beta_assets.sh before the Android APK build.
 

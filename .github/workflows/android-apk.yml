@@ -31,8 +31,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download pinned CC0 city GLB assets
         run: bash tools/fetch_city_assets.sh
-      - name: Extract optimized beta car and Downtown City models
-        run: bash tools/prepare_beta_assets.sh
+      - name: Use optimized beta car and Downtown City models when packaged
+        run: |
+          if [ -s tools/assets/NEXUS-RACING-BETA-ASSETS.tar.xz ]; then
+            bash tools/prepare_beta_assets.sh
+          else
+            echo '::warning::Optimized beta asset archive is not in this branch; procedural vehicle and city fallbacks remain enabled.'
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
