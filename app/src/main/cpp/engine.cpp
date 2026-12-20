@@ -392,70 +392,169 @@ void buildRoadChunk(std::vector<Vertex>& out, int trackId,
         }
     }
 }
-void buildCityProps(std::vector<Vertex>& out, float startProgress, float endProgress) {
+void buildCityTree(std::vector<Vertex>& out,Vec3 base,float size,int variant) {
+    const float trunkHeight=size*1.65f;
+    box(out,{base.x,base.y+trunkHeight*0.5f,base.z},
+        {size*0.18f,trunkHeight,size*0.18f},0.28f,0.16f,0.075f);
+    const float green=0.20f+static_cast<float>(variant%3)*0.045f;
+    pyramid(out,{base.x,base.y+trunkHeight+size*0.38f,base.z},
+            size*1.35f,size*1.05f,size*1.35f,0.08f,green,0.13f);
+    pyramid(out,{base.x,base.y+trunkHeight+size*0.88f,base.z},
+            size*0.92f,size*0.82f,size*0.92f,0.07f,green+0.04f,0.12f);
+}
+void buildCityParkedCar(std::vector<Vertex>& out,Vec3 base,int variant) {
+    const float colors[5][3]={{0.70f,0.045f,0.055f},{0.07f,0.22f,0.62f},
+        {0.76f,0.72f,0.62f},{0.12f,0.14f,0.17f},{0.78f,0.48f,0.055f}};
+    const float* paint=colors[variant%5];
+    box(out,{base.x,base.y+0.67f,base.z},{1.88f,0.76f,4.25f},paint[0],paint[1],paint[2]);
+    box(out,{base.x,base.y+1.12f,base.z+0.18f},{1.54f,0.62f,2.12f},
+        paint[0]*0.82f,paint[1]*0.82f,paint[2]*0.82f);
+    box(out,{base.x,base.y+1.18f,base.z-0.44f},{1.34f,0.40f,0.07f},0.055f,0.16f,0.22f);
+    box(out,{base.x,base.y+1.18f,base.z+0.88f},{1.28f,0.40f,0.07f},0.055f,0.16f,0.22f);
+    for(float side:{-1.0f,1.0f}) {
+        box(out,{base.x+side*0.79f,base.y+1.16f,base.z+0.18f},
+            {0.06f,0.36f,1.45f},0.045f,0.13f,0.18f);
+        for(float axle:{-1.32f,1.34f}) {
+            cylinderX(out,{base.x+side*0.91f,base.y+0.43f,base.z+axle},
+                      0.36f,0.18f,0.035f,0.04f,0.045f);
+            cylinderX(out,{base.x+side*1.01f,base.y+0.43f,base.z+axle},
+                      0.17f,0.035f,0.42f,0.44f,0.46f);
+        }
+        box(out,{base.x+side*0.79f,base.y+0.54f,base.z-1.90f},
+            {0.10f,0.16f,0.10f},0.88f,0.90f,0.82f);
+        box(out,{base.x+side*0.79f,base.y+0.54f,base.z+1.90f},
+            {0.10f,0.16f,0.10f},0.88f,0.045f,0.025f);
+    }
+}
+void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgress) {
     const float half=nexus::GetTrackDefinition(0).roadHalfWidthMeters;
 
-    // Parallel avenues create alternate driving routes beside the main boulevard.
-    for (float side : {-1.0f,1.0f}) {
-        for (float p=startProgress;p<endProgress;p+=18.0f) {
+    // Two connected side avenues run parallel to the central boulevard.
+    for(float side:{-1.0f,1.0f}) {
+        for(float p=startProgress;p<endProgress;p+=18.0f) {
             const float nextP=std::min(endProgress,p+18.0f);
             const float center=side*58.0f;
             quad(out,trackPoint(0,p,center-4.5f,0.035f),
                  trackPoint(0,p,center+4.5f,0.035f),
                  trackPoint(0,nextP,center+4.5f,0.035f),
                  trackPoint(0,nextP,center-4.5f,0.035f),0.105f,0.115f,0.13f);
-            if (static_cast<int>(std::floor(p/18.0f))%3==0) {
-                quad(out,trackPoint(0,p,center-0.10f,0.052f),
-                     trackPoint(0,p,center+0.10f,0.052f),
-                     trackPoint(0,std::min(nextP,p+7.0f),center+0.10f,0.052f),
-                     trackPoint(0,std::min(nextP,p+7.0f),center-0.10f,0.052f),
-                     0.83f,0.78f,0.60f);
-            }
+            // Lane divider and curb-side parking bay marking.
+            quad(out,trackPoint(0,p,center-0.08f,0.052f),
+                 trackPoint(0,p,center+0.08f,0.052f),
+                 trackPoint(0,std::min(nextP,p+8.0f),center+0.08f,0.052f),
+                 trackPoint(0,std::min(nextP,p+8.0f),center-0.08f,0.052f),
+                 0.80f,0.79f,0.70f);
         }
     }
 
-    // Cross streets join both avenues to the central boulevard.
+    // Cross streets, zebra crossings, stop lines, turn arrows and signal heads.
     const int firstCross=static_cast<int>(std::ceil(startProgress/126.0f));
-    for (int crossIndex=firstCross;;++crossIndex) {
+    for(int crossIndex=firstCross;;++crossIndex) {
         const float p=static_cast<float>(crossIndex)*126.0f;
-        if (p>=endProgress) break;
-        if (p<startProgress+8.0f || p>nexus::kTrackLengthMeters-8.0f) continue;
+        if(p>=endProgress) break;
+        if(p<startProgress+8.0f||p>nexus::kTrackLengthMeters-8.0f) continue;
         quad(out,trackPoint(0,p-4.2f,-88.0f,0.045f),
              trackPoint(0,p-4.2f,88.0f,0.045f),
              trackPoint(0,p+4.2f,88.0f,0.045f),
              trackPoint(0,p+4.2f,-88.0f,0.045f),0.10f,0.11f,0.13f);
-        for (int stripe=0;stripe<7;++stripe) {
-            const float lateral=-8.4f+static_cast<float>(stripe)*2.8f;
+        for(int stripe=0;stripe<9;++stripe) {
+            const float lateral=-10.0f+static_cast<float>(stripe)*2.5f;
             quad(out,trackPoint(0,p-3.2f,lateral,0.07f),
                  trackPoint(0,p-3.2f,lateral+1.25f,0.07f),
                  trackPoint(0,p-2.0f,lateral+1.25f,0.07f),
-                 trackPoint(0,p-2.0f,lateral,0.07f),0.86f,0.84f,0.76f);
+                 trackPoint(0,p-2.0f,lateral,0.07f),0.88f,0.86f,0.78f);
         }
-    }
-
-    // Align facade rows globally so streamed chunk boundaries do not shift them.
-    const int firstBuilding=std::max(0,static_cast<int>(std::ceil((startProgress-18.0f)/42.0f)));
-    for (int index=firstBuilding;;++index) {
-        const float p=18.0f+static_cast<float>(index)*42.0f;
-        if (p>=endProgress) break;
-        if (p<startProgress) continue;
-        for (float side : {-1.0f,1.0f}) {
-            const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
-            const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
-            const Vec3 center=trackPoint(0,p,lateral,height*0.5f);
-            const float shade=0.17f+static_cast<float>(index%4)*0.035f;
-            box(out,center,{10.0f,height,14.0f},shade,shade+0.025f,shade+0.055f);
-            for (int floor=0;floor<2;++floor) {
-                const float windowY=height*(floor==0?0.34f:0.66f);
-                box(out,trackPoint(0,p,lateral-side*5.02f,windowY),
-                    {0.05f,1.25f,2.1f},0.18f,0.40f,0.58f);
+        for(float side:{-1.0f,1.0f}) {
+            quad(out,trackPoint(0,p-6.0f,side*16.0f,0.07f),
+                 trackPoint(0,p-6.0f,side*24.0f,0.07f),
+                 trackPoint(0,p-5.5f,side*24.0f,0.07f),
+                 trackPoint(0,p-5.5f,side*16.0f,0.07f),0.87f,0.86f,0.77f);
+            const Vec3 signal=trackPoint(0,p-7.5f,side*12.5f,3.2f);
+            box(out,{signal.x,signal.y+2.6f,signal.z},{0.18f,5.2f,0.18f},0.16f,0.17f,0.18f);
+            box(out,{signal.x,signal.y+5.25f,signal.z},{0.52f,1.38f,0.46f},0.055f,0.065f,0.075f);
+            for(int light=0;light<3;++light) {
+                const float y=signal.y+5.68f-static_cast<float>(light)*0.40f;
+                const float red=light==0?0.96f:0.16f;
+                const float amber=light==1?0.94f:0.17f;
+                const float green=light==2?0.68f:0.10f;
+                box(out,{signal.x,y,signal.z+0.24f},{0.24f,0.23f,0.035f},red,amber,green);
             }
         }
     }
 
-    // Sidewalk curbs and lighting keep the new avenues readable.
-    for (float p=startProgress;p<endProgress;p+=42.0f) {
-        for (float side : {-1.0f,1.0f}) {
+    // Global facade grid: consistent alignment prevents buildings shifting at chunk joins.
+    const int firstBuilding=std::max(0,static_cast<int>(std::ceil((startProgress-18.0f)/42.0f)));
+    for(int index=firstBuilding;;++index) {
+        const float p=18.0f+static_cast<float>(index)*42.0f;
+        if(p>=endProgress) break;
+        if(p<startProgress) continue;
+        for(float side:{-1.0f,1.0f}) {
+            const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
+            const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
+            const int floors=std::max(2,static_cast<int>(height/5.2f));
+            const float shade=0.16f+static_cast<float>(index%4)*0.035f;
+            const float facadeX=lateral-side*5.07f;
+            box(out,trackPoint(0,p,lateral,height*0.5f),{10.0f,height,14.0f},
+                shade,shade+0.028f,shade+0.060f);
+            // Foundation, roof parapet and floor separation.
+            box(out,trackPoint(0,p,lateral,0.32f),{10.15f,0.64f,14.12f},
+                0.095f,0.105f,0.12f);
+            for(int floor=1;floor<floors;++floor) {
+                const float y=height*static_cast<float>(floor)/floors;
+                box(out,trackPoint(0,p,lateral-side*5.09f,y),
+                    {0.12f,0.13f,14.05f},shade*0.66f,shade*0.69f,shade*0.73f);
+            }
+            box(out,trackPoint(0,p,lateral,height-0.18f),{10.25f,0.36f,14.2f},
+                0.12f,0.13f,0.15f);
+
+            // Recessed street-facing windows, frames and small balconies.
+            for(int floor=0;floor<floors;++floor) {
+                const float y=(static_cast<float>(floor)+0.54f)*height/floors;
+                const float windowH=std::min(1.65f,height/floors*0.54f);
+                for(int bay=0;bay<3;++bay) {
+                    const float z=-4.35f+static_cast<float>(bay)*4.35f;
+                    const float tint=0.10f+static_cast<float>((index+floor+bay)%3)*0.025f;
+                    box(out,trackPoint(0,p,lateral-side*5.14f,y+windowH*0.5f),
+                        {0.08f,windowH,2.15f},tint,0.32f+tint,0.45f+tint);
+                    box(out,trackPoint(0,p+z*0.0f,lateral-side*5.22f,y+windowH*0.5f),
+                        {0.045f,windowH+0.16f,0.075f},0.31f,0.33f,0.36f);
+                    box(out,trackPoint(0,p,lateral-side*5.22f,y+windowH*0.5f),
+                        {0.045f,0.075f,2.30f},0.31f,0.33f,0.36f);
+                    box(out,trackPoint(0,p,lateral-side*5.36f,y-0.18f),
+                        {0.62f,0.10f,2.36f},0.20f,0.22f,0.25f);
+                }
+            }
+
+            // Ground-floor shopfronts, lit awning panels and a recessed entrance.
+            const float shopY=2.15f;
+            box(out,trackPoint(0,p,lateral-side*5.16f,shopY),
+                {0.08f,2.30f,7.8f},0.045f,0.15f,0.20f);
+            box(out,trackPoint(0,p,lateral-side*5.25f,3.55f),
+                {0.18f,0.68f,8.7f},0.72f,0.17f,0.075f);
+            box(out,trackPoint(0,p,lateral-side*5.37f,3.56f),
+                {0.05f,0.12f,7.6f},0.96f,0.70f,0.42f);
+            box(out,trackPoint(0,p,lateral-side*5.23f,1.25f),
+                {0.12f,2.35f,1.25f},0.15f,0.20f,0.23f);
+            box(out,trackPoint(0,p,lateral-side*5.31f,1.25f),
+                {0.04f,1.95f,0.82f},0.08f,0.27f,0.33f);
+
+            // Rooftop HVAC boxes and a small antenna silhouette.
+            for(int unit=0;unit<2;++unit) {
+                const float z=-3.0f+static_cast<float>(unit)*6.0f;
+                const Vec3 hvac=trackPoint(0,p,lateral+side*1.8f,height+0.62f);
+                box(out,{hvac.x,hvac.y,hvac.z+z},{2.0f,1.0f,1.5f},
+                    0.25f,0.27f,0.29f);
+                box(out,{hvac.x,hvac.y+0.52f,hvac.z+z},{1.5f,0.10f,1.1f},
+                    0.12f,0.14f,0.16f);
+            }
+            box(out,trackPoint(0,p,lateral+side*1.8f,height+2.8f),
+                {0.12f,4.0f,0.12f},0.22f,0.23f,0.24f);
+        }
+    }
+
+    // Sidewalks, curbs, mature trees, benches and street furniture.
+    for(float p=startProgress;p<endProgress;p+=42.0f) {
+        for(float side:{-1.0f,1.0f}) {
             box(out,trackPoint(0,p,side*52.5f,0.16f),
                 {0.35f,0.32f,5.0f},0.39f,0.41f,0.43f);
             box(out,trackPoint(0,p,side*50.5f,4.1f),
@@ -464,11 +563,32 @@ void buildCityProps(std::vector<Vertex>& out, float startProgress, float endProg
                 {1.5f,0.14f,0.18f},0.20f,0.22f,0.24f);
             box(out,trackPoint(0,p,side*49.1f,7.98f),
                 {0.72f,0.16f,0.55f},0.98f,0.78f,0.48f);
+            if(static_cast<int>(std::floor(p/42.0f))%2==0) {
+                const float treeLateral=side*45.0f;
+                buildCityTree(out,trackPoint(0,p,treeLateral,0.0f),2.2f,
+                    static_cast<int>(std::floor(p/42.0f)));
+                const Vec3 bench=trackPoint(0,p+11.0f,side*45.8f,0.42f);
+                box(out,bench,{1.75f,0.16f,0.55f},0.30f,0.17f,0.08f);
+                box(out,{bench.x,bench.y+0.34f,bench.z+0.23f},
+                    {1.75f,0.54f,0.12f},0.31f,0.18f,0.09f);
+                box(out,trackPoint(0,p+15.0f,side*44.4f,0.55f),
+                    {0.42f,1.10f,0.42f},0.11f,0.12f,0.13f);
+            }
         }
     }
 
-    const float landmark=std::floor(std::max(0.0f,startProgress)/nexus::kTrackLengthMeters)*nexus::kTrackLengthMeters+540.0f;
-    if (landmark>=startProgress && landmark<endProgress) {
+    // A few parked cars make the side avenues feel occupied without introducing AI traffic.
+    for(float p=startProgress;p<endProgress;p+=126.0f) {
+        for(float side:{-1.0f,1.0f}) {
+            const Vec3 parked=trackPoint(0,p+34.0f,side*72.0f,0.0f);
+            buildCityParkedCar(out,parked,static_cast<int>(std::floor(p/126.0f))+
+                               (side>0.0f?2:0));
+        }
+    }
+
+    const float landmark=std::floor(std::max(0.0f,startProgress)/nexus::kTrackLengthMeters)*
+                         nexus::kTrackLengthMeters+540.0f;
+    if(landmark>=startProgress&&landmark<endProgress) {
         const Vec3 left=trackPoint(0,landmark,-12.6f,3.2f);
         const Vec3 right=trackPoint(0,landmark,12.6f,3.2f);
         box(out,left,{1.0f,6.4f,1.2f},0.12f,0.17f,0.24f);
