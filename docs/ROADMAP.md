@@ -83,3 +83,10 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 - [x] Startup credit screen: “DESENVOLVIDO POR MAICON”, fading into the menu.
 - [ ] Add the two licensed GLB binaries to the Android models assets folder before calling detailed vehicle assets integrated. Until then the game keeps its procedural vehicle fallbacks.
 - [ ] Complete the Android emulator build/launch workflow and physical-device playtest before distributing the beta.
+
+
+## On-foot exploration — first vertical slice
+
+- [x] Add a platform-independent third-person walking controller with bounded input, diagonal normalization, yaw control, speed smoothing and route-edge bounds.
+- [x] Add a free-drive-only exit/re-enter vehicle loop, a third-person camera, a procedural placeholder character and touch joystick/look controls.
+- [ ] Replace the placeholder character with a licensed humanoid GLB and authored animation clips; add weapon meshes, combat, NPCs, collision proxies and a connected streamed city before treating the project as a full open-world action game.

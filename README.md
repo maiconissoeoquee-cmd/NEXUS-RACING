@@ -13,6 +13,7 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 - Three selectable vehicle configurations: optional Centenario LP-770 and V12 Goblin GLB models in slots 0/1, each with a procedural fallback, plus a procedural Muscle Classic. The V12 importer recognizes four named wheel nodes for wheel roll and front steering; all three slots retain matching handling/performance profiles.
 - On-screen steering, accelerator, brake, and handbrake controls with multi-touch input.
 - Three camera modes: close chase, wide chase and cockpit, with smoothed chase-camera movement.
+- Initial on-foot exploration in free drive: exit the parked car, move with a touch joystick, rotate a third-person camera and re-enter when within 4 m. The character is a procedural placeholder.
 - Live km/h speedometer, gear indicator, mini-map illustration, drift angle/status indicator, race countdown, lap progress and elapsed timer.
 - Two play flows: a three-lap race with a three-second countdown, finish/results screen, elapsed time, best lap and per-track saved records; and unrestricted free drive.
 - 3D garage showroom with an orbiting camera, rendered selected car, translucent controls and performance readouts for maximum speed, acceleration and grip matched to native car tuning.
@@ -23,7 +24,7 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 
 ## Important scope notes
 
-This remains a procedural racing prototype, not the final high-fidelity open-world release. Updated car shells and wheels are still low-poly procedural meshes, not detailed licensed vehicle models; interiors, PBR materials, production audio, traffic AI, dynamic weather, advanced race events and online multiplayer are not included yet.
+This remains an early exploration prototype, not a final high-fidelity open-world release. The first on-foot mode is available only in free drive on the existing bounded circuit and uses a procedural blockout character. Seamless city traversal, full character animation, combat, NPCs, traffic AI, PBR materials, dynamic weather, production audio and multiplayer are not implemented.
 
 The three circuits are independent closed routes. The renderer streams a local rolling window around the current car, but the regions are not seamlessly connected as one open world. Physical branch/junction roads, general collision against buildings/traffic, and real-device visual/performance review remain open tasks. Suspension and tire constants are initial game tunings, not validated real-car data.
 
@@ -58,6 +59,7 @@ Pushes run native vehicle, track-world and race-session regression tests. Androi
 - app/src/main/cpp/race_session.*: testable race countdown, lap timing, best-lap and finish state machine.
 - app/src/main/cpp/vehicle_physics.*: frame-rate-independent vehicle dynamics and tire/suspension model.
 - app/src/main/cpp/track_world.*: shared route definitions and track sampling.
+- app/src/main/cpp/player_controller.*: bounded third-person walking controller, movement smoothing and yaw input.
 - tests/native/: host-compiled vehicle and track-world regression tests.
 - docs/ARCHITECTURE.md: runtime boundaries and performance direction.
 - docs/ROADMAP.md: staged feature plan.
