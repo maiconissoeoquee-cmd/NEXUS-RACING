@@ -52,6 +52,12 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "package: name='com.nexus.racing'|launchable-activity: name='com.nexus.racing.MainActivity'"
+      - name: Upload verified debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-racing-beta-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -73,9 +79,3 @@ jobs:
             adb logcat -d > /tmp/nexus-racing-logcat.txt
             grep -q 'NEXUS Racing 3D scene initialized' /tmp/nexus-racing-logcat.txt
             ! grep -Eq 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed' /tmp/nexus-racing-logcat.txt
-      - name: Upload verified debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-racing-beta-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
