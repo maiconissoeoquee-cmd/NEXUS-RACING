@@ -52,3 +52,8 @@ add_executable(traffic_signal_tests traffic_signal_tests.cpp ../../app/src/main/
 target_include_directories(traffic_signal_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(traffic_signal_tests PRIVATE -UNDEBUG)
 add_test(NAME traffic_signal_tests COMMAND traffic_signal_tests)
+
+add_executable(weapon_system_tests weapon_system_tests.cpp ../../app/src/main/cpp/weapon_system.cpp)
+target_include_directories(weapon_system_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(weapon_system_tests PRIVATE -UNDEBUG)
+add_test(NAME weapon_system_tests COMMAND weapon_system_tests)
