@@ -248,17 +248,92 @@ void box(std::vector<Vertex>& out, Vec3 center, Vec3 size,
     quad(out,p[3],p[2],p[6],p[7],r,g,blue);
     quad(out,p[4],p[5],p[1],p[0],r,g,blue);
 }
+void buildLimbSegment(std::vector<Vertex>& out,Vec3 a,Vec3 b,float radius,
+                       float r,float g,float blue) {
+    const Vec3 direction=normalize(sub(b,a));
+    const Vec3 reference=std::fabs(direction.y)<0.86f?Vec3{0.0f,1.0f,0.0f}:Vec3{1.0f,0.0f,0.0f};
+    const Vec3 axisA=normalize(cross(direction,reference));
+    const Vec3 axisB=normalize(cross(direction,axisA));
+    constexpr int sides=8;
+    for(int side=0;side<sides;++side) {
+        const float a0=2.0f*kPi*static_cast<float>(side)/sides;
+        const float a1=2.0f*kPi*static_cast<float>(side+1)/sides;
+        const Vec3 radial0=add(scale(axisA,std::cos(a0)*radius),scale(axisB,std::sin(a0)*radius));
+        const Vec3 radial1=add(scale(axisA,std::cos(a1)*radius),scale(axisB,std::sin(a1)*radius));
+        quad(out,add(a,radial0),add(a,radial1),add(b,radial1),add(b,radial0),r,g,blue);
+        triangle(out,a,add(a,radial1),add(a,radial0),r*0.78f,g*0.78f,blue*0.78f);
+        triangle(out,b,add(b,radial0),add(b,radial1),r*0.88f,g*0.88f,blue*0.88f);
+    }
+}
+void buildEllipsoid(std::vector<Vertex>& out,Vec3 center,Vec3 radii,
+                    float r,float g,float blue) {
+    constexpr int sides=8;
+    constexpr int rings=4;
+    Vec3 points[rings][sides];
+    for(int ring=0;ring<rings;++ring) {
+        const float phi=kPi*static_cast<float>(ring+1)/(rings+1);
+        const float y=std::cos(phi);
+        const float radial=std::sin(phi);
+        for(int side=0;side<sides;++side) {
+            const float theta=2.0f*kPi*static_cast<float>(side)/sides;
+            points[ring][side]={center.x+std::cos(theta)*radial*radii.x,
+                                center.y+y*radii.y,
+                                center.z+std::sin(theta)*radial*radii.z};
+        }
+    }
+    const Vec3 top{center.x,center.y+radii.y,center.z};
+    const Vec3 bottom{center.x,center.y-radii.y,center.z};
+    for(int side=0;side<sides;++side) {
+        const int next=(side+1)%sides;
+        triangle(out,top,points[0][side],points[0][next],r,g,blue);
+        for(int ring=0;ring<rings-1;++ring)
+            quad(out,points[ring][side],points[ring+1][side],
+                 points[ring+1][next],points[ring][next],r,g,blue);
+        triangle(out,bottom,points[rings-1][next],points[rings-1][side],
+                 r*0.82f,g*0.82f,blue*0.82f);
+    }
+}
 void buildPlayerMesh(std::vector<Vertex>& out,float phase) {
     out.clear();
-    const float swing=std::sin(phase)*0.20f;
-    const float armSwing=-swing*0.72f;
-    // Placeholder mesh; the humanoid GLB and authored animations are still pending.
-    box(out,{0.0f,1.12f,0.0f},{0.58f,0.74f,0.30f},0.055f,0.18f,0.58f);
-    box(out,{0.0f,1.70f,0.0f},{0.36f,0.38f,0.34f},0.72f,0.50f,0.34f);
-    box(out,{-0.39f,1.12f,armSwing},{0.18f,0.60f,0.20f},0.72f,0.50f,0.34f);
-    box(out,{0.39f,1.12f,-armSwing},{0.18f,0.60f,0.20f},0.72f,0.50f,0.34f);
-    box(out,{-0.16f,0.39f,-swing},{0.22f,0.70f,0.24f},0.10f,0.12f,0.17f);
-    box(out,{0.16f,0.39f,swing},{0.22f,0.70f,0.24f},0.10f,0.12f,0.17f);
+    const float gait=std::sin(phase);
+    const float opposite=-gait;
+    const float stride=0.25f;
+    const Vec3 leftHip{-0.145f,0.91f,-gait*stride};
+    const Vec3 rightHip{0.145f,0.91f,-opposite*stride};
+    const Vec3 leftKnee{-0.15f,0.52f,-gait*stride*0.45f+0.06f};
+    const Vec3 rightKnee{0.15f,0.52f,-opposite*stride*0.45f+0.06f};
+    const Vec3 leftAnkle{-0.15f,0.13f,-gait*stride*0.45f};
+    const Vec3 rightAnkle{0.15f,0.13f,-opposite*stride*0.45f};
+    const Vec3 leftShoulder{-0.255f,1.40f,0.0f};
+    const Vec3 rightShoulder{0.255f,1.40f,0.0f};
+    const Vec3 leftElbow{-0.34f,1.08f,opposite*stride*0.72f};
+    const Vec3 rightElbow{0.34f,1.08f,gait*stride*0.72f};
+    const Vec3 leftWrist{-0.36f,0.83f,opposite*stride};
+    const Vec3 rightWrist{0.36f,0.83f,gait*stride};
+
+    // Stylized low-poly human proportions with articulated limbs and gait swing.
+    buildEllipsoid(out,{0.0f,1.16f,0.0f},{0.27f,0.34f,0.16f},0.055f,0.19f,0.58f);
+    buildEllipsoid(out,{0.0f,1.48f,0.0f},{0.23f,0.15f,0.15f},0.055f,0.16f,0.50f);
+    buildLimbSegment(out,{0.0f,1.43f,0.0f},{0.0f,1.59f,0.0f},0.095f,0.68f,0.43f,0.29f);
+    buildEllipsoid(out,{0.0f,1.76f,0.0f},{0.155f,0.19f,0.145f},0.70f,0.49f,0.35f);
+
+    buildLimbSegment(out,leftHip,leftKnee,0.105f,0.10f,0.13f,0.19f);
+    buildLimbSegment(out,leftKnee,leftAnkle,0.078f,0.09f,0.12f,0.18f);
+    buildLimbSegment(out,rightHip,rightKnee,0.105f,0.10f,0.13f,0.19f);
+    buildLimbSegment(out,rightKnee,rightAnkle,0.078f,0.09f,0.12f,0.18f);
+    buildEllipsoid(out,{leftAnkle.x,leftAnkle.y-0.045f,leftAnkle.z-0.055f},
+                   {0.105f,0.085f,0.19f},0.045f,0.055f,0.070f);
+    buildEllipsoid(out,{rightAnkle.x,rightAnkle.y-0.045f,rightAnkle.z-0.055f},
+                   {0.105f,0.085f,0.19f},0.045f,0.055f,0.070f);
+
+    buildLimbSegment(out,leftShoulder,leftElbow,0.085f,0.055f,0.18f,0.53f);
+    buildLimbSegment(out,leftElbow,leftWrist,0.068f,0.67f,0.45f,0.31f);
+    buildLimbSegment(out,rightShoulder,rightElbow,0.085f,0.055f,0.18f,0.53f);
+    buildLimbSegment(out,rightElbow,rightWrist,0.068f,0.67f,0.45f,0.31f);
+    buildEllipsoid(out,{leftWrist.x,leftWrist.y-0.04f,leftWrist.z},
+                   {0.075f,0.085f,0.075f},0.70f,0.49f,0.35f);
+    buildEllipsoid(out,{rightWrist.x,rightWrist.y-0.04f,rightWrist.z},
+                   {0.075f,0.085f,0.075f},0.70f,0.49f,0.35f);
 }
 
 void buildGaragePlatform(std::vector<Vertex>& out) {
