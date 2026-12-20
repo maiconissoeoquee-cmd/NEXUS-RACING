@@ -14,7 +14,9 @@
 - Java UI input/configuration changes are posted with `queueEvent`.
 - The simulation and telemetry snapshot share a mutex; the Android UI reads a compact telemetry array without issuing GL calls.
 - Telemetry polling is stopped while the Activity is backgrounded and resumed with the Activity lifecycle.
-- Static world and vehicle meshes use separate VAO/VBO pairs and are uploaded only when their selected region or vehicle changes. Drift smoke uses its own dynamic buffer.
+- Static world, car-body, and wheel meshes use separate VAO/VBO pairs. Wheels are drawn separately so rotation and front steering can update without rebuilding the car shell. Drift smoke uses its own dynamic buffer.
+- The chase camera interpolates its eye and target toward the vehicle and offers close chase, wide chase, and cockpit modes.
+- Race progression is isolated in race_session.*; native tests cover countdown, lap timing, best-lap selection, finish transition, free drive, and invalid-delta handling.
 - UI drawing remains on the Android main thread and never mutates renderer data directly.
 
 ## World strategy
@@ -35,7 +37,7 @@ Thermal throttling, sustained frame-time measurement, and device capability chec
 
 - Tire slip is calculated separately for the front and rear axle. Lateral tire acceleration is limited by the configured grip envelope; the handbrake reduces rear-axle grip to initiate a controllable slide.
 - Suspension compression is tracked independently for front-left, front-right, rear-left, and rear-right corners. Braking/acceleration shift load longitudinally, while cornering shifts load across the vehicle.
-- The resulting body pitch and roll are applied to the rendered vehicle transform. Wheel geometry is still part of the procedural blockout; individual wheel animation and authored suspension rigs are future content work.
+- The resulting body pitch and roll are applied to the rendered vehicle transform. Four independent procedural wheel meshes rotate with forward travel, front wheels steer, and wheel height follows suspension compression. The model is still a low-poly blockout rather than an authored suspension rig.
 - TrackBounds resolves contact with the current drivable area's edges, applies normal restitution and tangential damping, and reports the latest impact impulse. This is not yet arbitrary collision against buildings, vehicles, or detailed world meshes.
 - Three vehicle profiles have separate mass, acceleration, braking, wheelbase, weight bias, tire grip, steering and maximum-speed values. These are baseline calibrations; real-device handling and tire/suspension tuning remain open playtest items.
 
@@ -46,5 +48,14 @@ Thermal throttling, sustained frame-time measurement, and device capability chec
 - The renderer owns ten reusable world VAO/VBO slots. Each slot represents a 180 m segment; the active window keeps one segment behind the car and nine ahead. A slot is rebuilt only when its segment index leaves the rolling window.
 - Each streamed segment generates terrain, curved asphalt, edge/center markings, shoulders, safety rails, and track-specific procedural scenery. The city, coast and mountain sets have separate landmark silhouettes.
 - Native road collision checks lateral offset against the selected track centerline. Lap completion wraps the car back to the start line and increments the completed-lap counter.
-- Telemetry includes current lap distance, track length, selected track and completed laps. Android SharedPreferences stores selected region/vehicle plus the best cumulative distance and laps per region.
+- Telemetry includes current lap distance, track length, selected track, completed laps, race phase, countdown, elapsed time, last/best lap and camera mode. Android SharedPreferences stores selected region/vehicle plus best cumulative distance/laps and best race/lap times per region.
+- Android offers a three-lap race with a three-second countdown and results screen, plus unrestricted free drive. The garage displays maximum-speed, acceleration and grip figures matching native vehicle tuning.
 - This is local track streaming, not asynchronous multi-region world streaming. Branch junctions, cross-region traversal, authored terrain/road assets and general mesh collision remain future work.
+
+## Race session and presentation
+
+- race_session is a platform-independent C++ state machine. It owns the three-second countdown, three-lap race, elapsed/lap/best-lap timing, finish state, and unrestricted free-drive mode.
+- JNI telemetry carries the race state and timing values to the Android overlay. Best race and lap times are persisted separately for each circuit.
+- The car shell and four rolling/steering wheels are procedural meshes. The garage readouts display the max speed, acceleration and grip values from the native handling profiles.
+- The camera cycles through close chase, wide chase and cockpit. Chase position and aim use exponential smoothing; the smoothing state is reset after track wrap.
+- City lamps, coast decorations and mountain reflectors/signboards are procedural visual props. They are not emissive/dynamic lighting, authored assets, or general collision geometry.

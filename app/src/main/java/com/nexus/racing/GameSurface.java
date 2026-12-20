@@ -35,6 +35,14 @@ final class GameSurface extends GLSurfaceView {
         queueEvent(() -> NativeRenderer.nativeSetPaused(paused));
     }
 
+    void startRace() {
+        queueEvent(NativeRenderer::nativeStartRace);
+    }
+
+    void startFreeDrive() {
+        queueEvent(NativeRenderer::nativeStartFreeDrive);
+    }
+
     float[] getTelemetry() {
         return NativeRenderer.nativeGetTelemetry();
     }

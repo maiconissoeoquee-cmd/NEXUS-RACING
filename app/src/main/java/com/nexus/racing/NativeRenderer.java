@@ -29,5 +29,7 @@ final class NativeRenderer implements GLSurfaceView.Renderer {
     static native void nativeSelectMap(int mapId);
     static native void nativeSelectVehicle(int vehicleId);
     static native void nativeSetPaused(boolean paused);
+    static native void nativeStartRace();
+    static native void nativeStartFreeDrive();
     static native float[] nativeGetTelemetry();
 }

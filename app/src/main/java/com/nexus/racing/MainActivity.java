@@ -53,6 +53,14 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         if (surface!=null) surface.selectVehicle(safeVehicle);
     }
 
+    @Override public void onRaceStart() {
+        if (surface!=null) surface.startRace();
+    }
+
+    @Override public void onFreeDriveStart() {
+        if (surface!=null) surface.startFreeDrive();
+    }
+
     @Override public void onCameraToggle() {
         if (surface!=null) surface.toggleCamera();
     }

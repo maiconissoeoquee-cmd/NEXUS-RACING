@@ -2,24 +2,26 @@
 
 NEXUS RACING is an Android racing game in active development, built on the existing Java Android shell and native C++17 / OpenGL ES 3.0 renderer.
 
-## Current playable slice — Foundation 0.3 + Driving 0.4 + World 0.5 core
+## Current playable slice — Foundation 0.3 + Driving 0.4 + World 0.5 core + Driving UX 0.55
 
 - Main menu with aligned NEXUS RACING styling.
 - Three separate 5.4 km closed driving circuits: Cidade Neon, Costa Dourada and Serra Veloz, each with its own curved route profile.
 - Rolling local world streaming with ten reusable 180 m chunks, curved road surfaces, shoulders, lane markings, barriers and track-specific terrain.
-- Themed procedural scenery: city buildings and gantry, tropical coastline with beach/water/palms/huts/lighthouse, and mountain terrain/rocks/tunnel.
+- Themed procedural scenery: city buildings, gantry and street lamps; tropical coastline with beach/water/palms/huts/lighthouse and beach details; mountain terrain/rocks/tunnel with reflective posts and warning boards.
 - Curved road-edge collision shared with the same track centerline used by the renderer.
 - Lap rollover and route telemetry. Selected region/vehicle and best cumulative distance/laps per region are saved locally on Android.
-- Three selectable vehicle configurations with different body proportions and handling profiles.
+- Three selectable vehicle configurations with different body proportions and handling profiles. Procedural shells now include glazing, hood detail, mirrors, grille, lights, skirts and model-specific accents; wheels are separate meshes with rolling animation, front steering and suspension-following height.
 - On-screen steering, accelerator, brake, and handbrake controls with multi-touch input.
-- Third-person chase and cockpit camera toggle.
-- Live km/h speedometer, gear indicator, mini-map illustration, and drift angle/status indicator.
+- Three camera modes: close chase, wide chase and cockpit, with smoothed chase-camera movement.
+- Live km/h speedometer, gear indicator, mini-map illustration, drift angle/status indicator, race countdown, lap progress and elapsed timer.
+- Two play flows: a three-lap race with a three-second countdown, finish/results screen, elapsed time, best lap and per-track saved records; and unrestricted free drive.
+- Garage performance readouts for maximum speed, acceleration and grip, matched to native car tuning.
 - Frame-rate-independent vehicle handling with tire slip curves, grip saturation, four-corner spring/damper suspension, load transfer, chassis roll/pitch and bounded collision response.
-- Native C++ regression tests for vehicle handling, route continuity, curved road collision, suspension transfer, tire-force saturation and invalid-state recovery.
+- Native C++ regression tests for vehicle handling, route continuity, curved road collision, suspension transfer, tire-force saturation, invalid-state recovery and race-session countdown/lap/finish behavior.
 
 ## Important scope notes
 
-This remains a procedural racing prototype, not the final high-fidelity open-world release. Cars and scenery are low-poly blockouts; detailed licensed vehicle meshes, interiors, PBR materials, production audio, traffic AI, weather, race events and online multiplayer are not included yet.
+This remains a procedural racing prototype, not the final high-fidelity open-world release. Updated car shells and wheels are still low-poly procedural meshes, not detailed licensed vehicle models; interiors, PBR materials, production audio, traffic AI, dynamic weather, advanced race events and online multiplayer are not included yet.
 
 The three circuits are independent closed routes. The renderer streams a local rolling window around the current car, but the regions are not seamlessly connected as one open world. Physical branch/junction roads, general collision against buildings/traffic, and real-device visual/performance review remain open tasks. Suspension and tire constants are initial game tunings, not validated real-car data.
 
@@ -35,7 +37,7 @@ Run ./gradlew assembleDebug from the repository root or open the project in Andr
 
 ## CI policy
 
-Pushes run native vehicle and track-world regression tests. Android APK build, signature verification, emulator installation, and launch smoke tests are reserved for a manual workflow_dispatch integration run rather than every development commit.
+Pushes run native vehicle, track-world and race-session regression tests. Android APK build, signature verification, emulator installation, and launch smoke tests are reserved for a manual workflow_dispatch integration run rather than every development commit.
 
 ## Controls
 
@@ -43,13 +45,15 @@ Pushes run native vehicle and track-world regression tests. Android APK build, s
 - Bottom-right ACEL.: accelerator.
 - FREIO: service brake.
 - DRIFT: handbrake; steer while holding it to initiate a slide.
-- Top-right CÂMERA: switch chase/cockpit view.
+- Top-right CÂMERA: cycle close chase, wide chase and cockpit view.
+- Home menu: CORRIDA starts a three-lap event; TREINO LIVRE starts an unrestricted session.
 - Top-right pause icon: pause and return to menu.
 
 ## Project structure
 
 - app/src/main/java/com/nexus/racing/: Android lifecycle, OpenGL surface, responsive Canvas HUD/menu and local progress persistence.
-- app/src/main/cpp/engine.cpp: OpenGL ES renderer, streamed track chunks, procedural scenery, car mesh blockout and JNI entry points.
+- app/src/main/cpp/engine.cpp: OpenGL ES renderer, streamed track chunks, procedural scenery, vehicle/wheel meshes, camera and JNI entry points.
+- app/src/main/cpp/race_session.*: testable race countdown, lap timing, best-lap and finish state machine.
 - app/src/main/cpp/vehicle_physics.*: frame-rate-independent vehicle dynamics and tire/suspension model.
 - app/src/main/cpp/track_world.*: shared route definitions and track sampling.
 - tests/native/: host-compiled vehicle and track-world regression tests.

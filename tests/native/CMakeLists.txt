@@ -13,6 +13,13 @@ target_include_directories(vehicle_physics_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(vehicle_physics_tests PRIVATE -UNDEBUG)
 add_test(NAME vehicle_physics_tests COMMAND vehicle_physics_tests)
 
+add_executable(race_session_tests
+    race_session_tests.cpp
+    ../../app/src/main/cpp/race_session.cpp)
+target_include_directories(race_session_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(race_session_tests PRIVATE -UNDEBUG)
+add_test(NAME race_session_tests COMMAND race_session_tests)
+
 add_executable(track_world_tests
     track_world_tests.cpp
     ../../app/src/main/cpp/track_world.cpp
