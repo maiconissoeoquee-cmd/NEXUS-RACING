@@ -121,7 +121,7 @@ void cylinderX(std::vector<Vertex>& out, Vec3 center, float radius, float width,
         Vec3 r1{center.x+width*.5f,center.y+y1,center.z+z1};
         quad(out,l0,r0,r1,l1,r,g,blue);
         triangle(out,{center.x-width*.5f,center.y,center.z},l1,l0,r*.75f,g*.75f,blue*.75f);
-        triangle(out,{center.x+width*.5f,center.y,center.z},r0,r1,r0,r,g,blue);
+        triangle(out,{center.x+width*.5f,center.y,center.z},r0,r1,r,g,blue);
     }
 }
 void buildWorld() {
