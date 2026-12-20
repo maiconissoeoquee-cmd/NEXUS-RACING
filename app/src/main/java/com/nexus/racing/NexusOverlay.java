@@ -57,7 +57,7 @@ final class NexusOverlay extends View {
         "STREET MUSCLE  •  TORQUE ELEVADO"
     };
     private static final String[] ARSENAL_NAMES = {
-        "BREN MK II", "GEWEHR 43", "MP40"
+        "BREN MK II", "GEWEHR 43", "MP40", "MOTOR V6", "VOLANTE ESSENZA"
     };
     private static final int[] CAR_TOP_SPEED_KMH = {259, 281, 238};
     private static final float[] CAR_ACCELERATION = {18.5f, 19.5f, 21.0f};

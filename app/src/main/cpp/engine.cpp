@@ -26,7 +26,6 @@
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "NEXUS", __VA_ARGS__)
 
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
@@ -104,14 +103,17 @@ std::array<TrafficVehicleGpuMesh,kTrafficCarCount> trafficVehicleMeshes{};
 std::array<nexus::assets::GltfAsset,kCityAssetCount> cityAssetSources{};
 std::array<std::vector<nexus::assets::DecodedImage>,kCityAssetCount> cityAssetDecodedImages{};
 std::array<bool,kCityAssetCount> cityAssetReady{};
-constexpr int kWeaponShowcaseCount = 3;
+constexpr int kWeaponShowcaseCount = 5;
 constexpr int kImportedAssetCount = kImportedCarCount + kWeaponShowcaseCount;
+constexpr int kHeldWeaponAssetId = kImportedCarCount + 1; // Gewehr 43
 constexpr const char* kImportedAssetPaths[kImportedAssetCount] = {
     "models/lamborghini_centenario_lp-770_interior_sdc.glb",
     "models/fictional_supercar_-_v12_goblin.glb",
     "models/arsenal/bren_mk_2.glb",
     "models/arsenal/gewehr_43.glb",
-    "models/arsenal/low_poly_mp40-gun_for_mobile__indie_games.glb"
+    "models/arsenal/low_poly_mp40-gun_for_mobile__indie_games.glb",
+    "models/vehicle/car_engine.glb",
+    "models/vehicle/race_steering_wheel_-_lamborghini_essenza_scv12.glb"
 };
 int surfaceWidth = 1;
 int surfaceHeight = 1;
@@ -415,6 +417,36 @@ void buildWeaponMesh(std::vector<Vertex>& out) {
     box(out,{0.41f,1.18f,-0.57f},{0.06f,0.055f,0.12f},0.08f,0.09f,0.10f);
 }
 void drawWeapon(const Mat4& vp,const nexus::PlayerState& player) {
+    if (importedCarVehicleId==kHeldWeaponAssetId && importedCarCpuReady &&
+        !importedCarGpuMeshes.empty() && importedCarAsset.hasBounds) {
+        const float minX=importedCarAsset.boundsMin[0];
+        const float minY=importedCarAsset.boundsMin[1];
+        const float minZ=importedCarAsset.boundsMin[2];
+        const float sizeX=importedCarAsset.boundsMax[0]-minX;
+        const float sizeY=importedCarAsset.boundsMax[1]-minY;
+        const float sizeZ=importedCarAsset.boundsMax[2]-minZ;
+        const float extent=std::max(sizeX,std::max(sizeY,sizeZ));
+        if (std::isfinite(extent) && extent>1.0e-4f) {
+            // Convert the source model's longest local axis into the character's forward (-Z) axis.
+            Mat4 alignment=identity();
+            if (sizeY>=sizeX && sizeY>=sizeZ) alignment=rotationX(-kPi*0.5f);
+            else if (sizeX>=sizeY && sizeX>=sizeZ) alignment=rotationY(-kPi*0.5f);
+            else alignment=rotationY(kPi);
+            Mat4 uniformScale=identity();
+            const float fit=0.82f/extent;
+            uniformScale.v[0]=uniformScale.v[5]=uniformScale.v[10]=fit;
+            const Mat4 center=translation(-(minX+sizeX*0.5f),
+                                          -(minY+sizeY*0.5f),
+                                          -(minZ+sizeZ*0.5f));
+            const Mat4 localHold=multiply(translation(0.34f,1.13f,-0.36f),
+                multiply(alignment,multiply(uniformScale,center)));
+            const Mat4 characterRoot=multiply(
+                translation(player.x,0.0f,player.z),rotationY(player.yaw));
+            drawImportedMeshes(vp,multiply(characterRoot,localHold),0.0f);
+            return;
+        }
+    }
+    // Keep a safe visible fallback until the Gewehr GLB is packaged or if it fails to load.
     Mat4 model=rotationY(player.yaw);
     model.v[12]=player.x; model.v[13]=0.0f; model.v[14]=player.z;
     setMvpWithModel(multiply(vp,model),model);
@@ -2387,6 +2419,8 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     nexus::VehicleState stateSnapshot;
     nexus::VehicleState parkedCarSnapshot;
     float steeringSnapshot=0.0f;
+    bool playerOnFootSnapshot=false;
+    int selectedVehicleSnapshot=0;
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         if (!paused) {
@@ -2456,6 +2490,17 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
             stateSnapshot.x=playerState.x; stateSnapshot.z=playerState.z; stateSnapshot.yaw=playerState.yaw;
         }
         steeringSnapshot=playerOnFoot?0.0f:driveInput.steering;
+        playerOnFootSnapshot=playerOnFoot;
+        selectedVehicleSnapshot=selectedVehicle;
+    }
+    if (!garagePreview) {
+        const int desiredAsset=playerOnFootSnapshot?kHeldWeaponAssetId:
+            (selectedVehicleSnapshot<kImportedCarCount?selectedVehicleSnapshot:-1);
+        if (importedCarVehicleId!=desiredAsset || importedCarAttemptedVehicleId!=desiredAsset) {
+            loadImportedCarCpu(desiredAsset);
+            if (desiredAsset>=0 && importedCarCpuReady && importedCarVehicleId==desiredAsset)
+                uploadImportedCarGpu();
+        }
     }
     if (garagePreview) updateGarageCamera(dt);
     else updateCamera(stateSnapshot,dt);

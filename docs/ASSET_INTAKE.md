@@ -62,3 +62,19 @@ The GLB parser is in app/src/main/cpp/gltf_asset.* and its upstream dependency/l
 - [x] V12 named wheel nodes are mapped to GPU primitives for pivot-based wheel roll and front steering.
 - [x] The current procedural vehicle remains the fallback whenever the GLB is absent or fails parsing/upload. EGL context recreation releases GPU buffers/textures and re-uploads from retained CPU data.
 - [ ] The Centenario and V12 binary files are not yet committed under their Android assets paths; until those binaries are packaged, the game will continue to show procedural fallbacks. Android/device visual verification is still required.
+
+## User-supplied NEXUS Racing asset intake (integration targets)
+
+The Android renderer uses a bounded single-GLB cache for detailed vehicles and the garage showcase. Place optimized binary models at these exact paths before packaging:
+
+| User model | Runtime path | Intended use |
+|---|---|---|
+| Lamborghini Centenario | `app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb` | Detailed vehicle slot 0 |
+| V12 Goblin supercar | `app/src/main/assets/models/fictional_supercar_-_v12_goblin.glb` | Detailed vehicle slot 1; named wheel nodes are used where recognized |
+| Bren MK II | `app/src/main/assets/models/arsenal/bren_mk_2.glb` | 3D garage arsenal showcase |
+| Gewehr 43 | `app/src/main/assets/models/arsenal/gewehr_43.glb` | On-foot held weapon model and garage showcase; procedural weapon remains as fallback |
+| MP40 | `app/src/main/assets/models/arsenal/low_poly_mp40-gun_for_mobile__indie_games.glb` | 3D garage arsenal showcase |
+| V6 engine | `app/src/main/assets/models/vehicle/car_engine.glb` | 3D garage component showcase; not yet a simulated engine part |
+| Essenza steering wheel | `app/src/main/assets/models/vehicle/race_steering_wheel_-_lamborghini_essenza_scv12.glb` | 3D garage component showcase; not yet attached to cockpit steering animation |
+
+The renderer switches the cached imported model on the OpenGL render thread: it loads the selected car while driving and the Gewehr 43 while on foot. It keeps the procedural car/weapon fallback if an optional file is absent or rejected. The two component models are currently preview assets only; attaching them to a vehicle interior requires model-specific anchor transforms and is not claimed by this intake step. Large source archives are not copied wholesale into the APK: only selected, validated, optimized runtime assets should ship.
