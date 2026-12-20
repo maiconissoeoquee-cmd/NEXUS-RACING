@@ -39,3 +39,9 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 - Uploaded models and environment packs have been inventoried before packaging. See ASSET_CREDITS.md for attribution and docs/ASSET_INTAKE.md for technical fit, rendering gaps, and acceptance gates.
 - The current renderer is still procedural vertex color; no uploaded GLB is claimed as integrated until the importer, textures, materials, node transforms, and runtime behavior have been tested.
 - The Lamborghini Centenario is the primary hero-car candidate; the lighter V12 Goblin is the first wheel/suspension rig test candidate. Source archives remain outside the runtime asset bundle.
+
+
+## GLB importer foundation
+
+- [x] Vendor cgltf 1.15 (MIT) and add a host-tested CPU loader for GLB triangle meshes, node world transforms, positions, normals, UV0, basic material factors, texture references, and scene bounds.
+- [ ] Next: Android AssetManager bridge, embedded image decoding, OpenGL ES texture/material path, model GPU buffers, and vehicle node animation. The current importer is not yet connected to live rendering.

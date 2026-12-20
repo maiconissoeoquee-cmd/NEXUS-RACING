@@ -59,3 +59,8 @@ Thermal throttling, sustained frame-time measurement, and device capability chec
 - The car shell and four rolling/steering wheels are procedural meshes. The garage readouts display the max speed, acceleration and grip values from the native handling profiles.
 - The camera cycles through close chase, wide chase and cockpit. Chase position and aim use exponential smoothing; the smoothing state is reset after track wrap.
 - City lamps, coast decorations and mountain reflectors/signboards are procedural visual props. They are not emissive/dynamic lighting, authored assets, or general collision geometry.
+
+
+## Imported glTF content
+
+The CPU-side GLB importer uses upstream cgltf 1.15 in app/src/main/cpp/third_party, with the MIT license retained alongside the source. It currently extracts active-scene triangle primitives and basic vertex/material data for host testing. Android asset loading, embedded texture decoding, PBR rendering, and animation playback remain separate follow-up work; no GLB model is drawn by the live renderer yet.

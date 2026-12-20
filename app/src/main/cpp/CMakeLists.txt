@@ -5,7 +5,8 @@ add_library(nexus_engine SHARED
     engine.cpp
     vehicle_physics.cpp
     track_world.cpp
-    race_session.cpp)
+    race_session.cpp
+    gltf_asset.cpp)
 target_compile_features(nexus_engine PRIVATE cxx_std_17)
 target_compile_options(nexus_engine PRIVATE -Wall -Wextra -Werror=return-type)
 

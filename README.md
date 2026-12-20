@@ -67,3 +67,9 @@ Only ship art/audio assets with verified redistribution rights. Record each sour
 ## Asset intake
 
 The current renderer still uses procedural vertex-color meshes. Detailed GLB models and city packs are being audited before runtime integration; they are not yet represented as playable in-game assets. See ASSET_CREDITS.md and docs/ASSET_INTAKE.md. Use python tools/audit_glb_assets.py <asset.glb|asset.zip> to inspect model structure, embedded license metadata, and archive contents without extracting ZIP files.
+
+
+GLB importer foundation: app/src/main/cpp/gltf_asset.* extracts active-scene triangle meshes, node world transforms, normals, UV0 and basic material factors for host tests. It is not connected to live rendering yet; embedded image decoding and GPU submission remain follow-up work.
+
+
+The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src/main/cpp/third_party/CGLTF_LICENSE.txt. It currently parses scene geometry and metadata for tests, not live vehicle rendering.

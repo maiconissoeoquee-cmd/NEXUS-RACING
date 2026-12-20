@@ -20,7 +20,7 @@ Triangle and mesh counts are an intake estimate from the supplied GLB metadata/a
 
 ## Integration order
 
-1. **Importer foundation:** use a maintained glTF 2.0 parser (cgltf is a candidate) and support GLB scene/node transforms, triangle primitives, indexed geometry, normals, UVs, and embedded PNG/JPEG images. Vendor the parser with its license notice.
+1. **Importer foundation:** cgltf 1.15 (MIT) is now vendored and a CPU-side GLB parser is host-tested. It extracts active-scene triangle primitives, indices, node world transforms, normals, UV0, basic base-color/metallic/roughness factors, texture references, and scene bounds. Embedded image decoding and the GPU material path are still pending.
 2. **Material/render path:** extend the current position/color shader path to normals, UVs, base-color factors and textures first. Add metallic/roughness and supported material extensions incrementally; unsupported extensions must fall back visibly and safely rather than fail loading.
 3. **First in-game car:** import the Centenario into a dedicated asset bundle, normalize its scale/orientation, keep its hierarchy, and test wheel/steering animation. If its authored animation is unsuitable for the driving rig, use the V12 Goblin node names to validate a separate wheel/suspension rig.
 4. **Performance tiers:** produce high/medium/low LODs, use mipmaps, reduce draw calls by grouping compatible materials, and compress textures for the target GPU. OpenGL ES 3.0 guarantees ETC2/EAC; ASTC must be selected only after checking device support.
@@ -40,3 +40,8 @@ Triangle and mesh counts are an intake estimate from the supplied GLB metadata/a
 ## Packaging policy
 
 Do not add all source ZIPs or every raw model to the application. Keep source archives outside the runtime asset bundle; convert only selected assets into optimized game-ready files. A large APK is acceptable when its content is genuinely used, but APK size is not itself a quality target. Intermediate feature commits do not require an APK build.
+
+
+## Implemented importer foundation
+
+The GLB parser is in app/src/main/cpp/gltf_asset.* and its upstream dependency/license are in app/src/main/cpp/third_party. It is deliberately a CPU data layer at this stage: it does not decode embedded image bytes, upload GPU textures, render PBR materials, or play animation clips. Native regression coverage builds a synthetic binary GLB and verifies indexed geometry, node translation, material factors, bounds, generated normals, and rejection of invalid input.
