@@ -29,7 +29,12 @@ struct Vec3 { float x, y, z; };
 struct Mat4 { float v[16]; };
 struct Vertex { float x, y, z, r, g, b; };
 struct ImportedVertex { float x,y,z,r,g,b,u,v; };
-struct ImportedGpuMesh { GLuint vao=0,vbo=0,ebo=0,texture=0; GLsizei indexCount=0; };
+struct ImportedGpuMesh {
+    GLuint vao=0,vbo=0,ebo=0,texture=0;
+    GLsizei indexCount=0;
+    int wheelIndex=-1;
+    float wheelPivot[3]{};
+};
 
 GLuint program = 0;
 constexpr int kWorldChunkSlots = 10;
@@ -45,9 +50,15 @@ GLint baseColorSamplerLocation = -1;
 AAssetManager* androidAssetManager = nullptr;
 nexus::assets::GltfAsset importedCarAsset;
 bool importedCarCpuReady = false;
-bool importedCarLoadAttempted = false;
+int importedCarVehicleId = -1;
+int importedCarAttemptedVehicleId = -1;
 std::vector<ImportedGpuMesh> importedCarGpuMeshes;
 std::vector<GLuint> importedImageTextures;
+constexpr int kImportedVehicleCount = 2;
+constexpr const char* kImportedVehiclePaths[kImportedVehicleCount] = {
+    "models/lamborghini_centenario_lp-770_interior_sdc.glb",
+    "models/fictional_supercar_-_v12_goblin.glb"
+};
 int surfaceWidth = 1;
 int surfaceHeight = 1;
 int selectedMap = 0;
@@ -764,23 +775,41 @@ bool readAndroidAsset(const char* path, std::vector<std::uint8_t>* bytes) {
     return true;
 }
 
-void loadImportedCarCpu() {
-    if (importedCarLoadAttempted) return;
-    importedCarLoadAttempted=true;
+void loadImportedCarCpu(int vehicleId) {
+    if (vehicleId<0 || vehicleId>=kImportedVehicleCount) {
+        if (importedCarVehicleId!=vehicleId) {
+            destroyImportedCarGpu();
+            importedCarAsset=nexus::assets::GltfAsset{};
+            importedCarCpuReady=false;
+            importedCarVehicleId=vehicleId;
+        }
+        importedCarAttemptedVehicleId=vehicleId;
+        return;
+    }
+    if (importedCarCpuReady && importedCarVehicleId==vehicleId) return;
+    if (importedCarAttemptedVehicleId==vehicleId) return;
+
+    destroyImportedCarGpu();
+    importedCarAsset=nexus::assets::GltfAsset{};
+    importedCarCpuReady=false;
+    importedCarVehicleId=vehicleId;
+    importedCarAttemptedVehicleId=vehicleId;
+
     std::vector<std::uint8_t> bytes;
-    constexpr const char* kCarAsset="models/lamborghini_centenario_lp-770_interior_sdc.glb";
-    if (!readAndroidAsset(kCarAsset,&bytes)) {
-        LOGI("Detailed car asset not packaged yet; using procedural vehicle fallback");
+    const char* assetPath=kImportedVehiclePaths[vehicleId];
+    if (!readAndroidAsset(assetPath,&bytes)) {
+        LOGI("Optional detailed vehicle asset not packaged: %s; using procedural fallback",assetPath);
         return;
     }
     std::string error;
     if (!nexus::assets::LoadGlbFromMemory(bytes.data(),bytes.size(),&importedCarAsset,&error)) {
-        LOGE("Detailed car GLB rejected: %s",error.c_str());
+        LOGE("Detailed vehicle GLB rejected (%s): %s",assetPath,error.c_str());
+        importedCarAsset=nexus::assets::GltfAsset{};
         return;
     }
     importedCarCpuReady=true;
-    LOGI("Detailed car GLB parsed: %zu primitives, %zu materials, %zu embedded images",
-         importedCarAsset.primitives.size(),importedCarAsset.materials.size(),
+    LOGI("Detailed vehicle GLB parsed (%d): %zu primitives, %zu materials, %zu embedded images",
+         vehicleId,importedCarAsset.primitives.size(),importedCarAsset.materials.size(),
          importedCarAsset.images.size());
 }
 
@@ -864,6 +893,23 @@ bool uploadImportedCarGpu() {
         ImportedGpuMesh mesh;
         mesh.texture=texture;
         mesh.indexCount=static_cast<GLsizei>(primitive.indices.size());
+        const char* wheelNodeNames[4] = {
+            "car_wheel_FL","car_wheel_FR","car_wheel_BL","car_wheel_BR"
+        };
+        for (int wheel=0;wheel<4;++wheel) {
+            if (primitive.nodeName.find(wheelNodeNames[wheel])==std::string::npos) continue;
+            const auto pivot=std::find_if(importedCarAsset.nodes.begin(),importedCarAsset.nodes.end(),
+                [&](const nexus::assets::GltfNodeInfo& node) {
+                    return node.name==wheelNodeNames[wheel];
+                });
+            if (pivot!=importedCarAsset.nodes.end()) {
+                mesh.wheelIndex=wheel;
+                mesh.wheelPivot[0]=pivot->worldMatrix[12];
+                mesh.wheelPivot[1]=pivot->worldMatrix[13];
+                mesh.wheelPivot[2]=pivot->worldMatrix[14];
+            }
+            break;
+        }
         glGenVertexArrays(1,&mesh.vao);
         glGenBuffers(1,&mesh.vbo);
         glGenBuffers(1,&mesh.ebo);
@@ -915,10 +961,14 @@ Mat4 importedCarNormalizationMatrix() {
         LOGE("Detailed car has invalid bounds; using unscaled model coordinates");
         return identity();
     }
-    // GLB is Y-up: preserve proportions and fit the model inside a 2.05 x 1.55 x 4.65 m envelope.
-    const float fitX=2.05f/sizeX;
-    const float fitY=1.55f/sizeY;
-    const float fitZ=4.65f/sizeZ;
+    // GLB is Y-up. Compensate for each vehicle's profile scale so the composed
+    // model matrix still fits inside the same 2.05 x 1.55 x 4.65 m envelope.
+    const float profileWidth=selectedVehicle==1?0.98f:(selectedVehicle==2?1.04f:1.0f);
+    const float profileHeight=selectedVehicle==1?0.91f:(selectedVehicle==2?0.96f:1.0f);
+    const float profileLength=selectedVehicle==1?1.08f:(selectedVehicle==2?1.02f:1.0f);
+    const float fitX=2.05f/(sizeX*profileWidth);
+    const float fitY=1.55f/(sizeY*profileHeight);
+    const float fitZ=4.65f/(sizeZ*profileLength);
     const float fit=std::min(fitX,std::min(fitY,fitZ));
     if (!std::isfinite(fit) || fit<=0.0f) return identity();
     Mat4 uniformScale=identity();
@@ -927,9 +977,8 @@ Mat4 importedCarNormalizationMatrix() {
                                  -(minZ+sizeZ*0.5f)*fit),uniformScale);
 }
 
-void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state) {
-    const Mat4 model=multiply(carModelMatrix(state),importedCarNormalizationMatrix());
-    const Mat4 mvp=multiply(vp,model);
+void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state,float steering) {
+    const Mat4 baseModel=multiply(carModelMatrix(state),importedCarNormalizationMatrix());
     glUniform1i(useTextureLocation,0);
     for (const ImportedGpuMesh& mesh:importedCarGpuMeshes) {
         if (!mesh.vao) continue;
@@ -940,7 +989,17 @@ void drawImportedCar(const Mat4& vp,const nexus::VehicleState& state) {
         } else {
             glUniform1i(useTextureLocation,0);
         }
-        setMvp(mvp);
+        Mat4 meshModel=baseModel;
+        if (mesh.wheelIndex>=0) {
+            const Vec3 pivot{mesh.wheelPivot[0],mesh.wheelPivot[1],mesh.wheelPivot[2]};
+            const float steerAngle=mesh.wheelIndex<2?steering*0.39f:0.0f;
+            const Mat4 pivotTransform=multiply(translation(pivot.x,pivot.y,pivot.z),
+                multiply(rotationY(steerAngle),
+                    multiply(rotationX(wheelRotationAngle),
+                             translation(-pivot.x,-pivot.y,-pivot.z))));
+            meshModel=multiply(baseModel,pivotTransform);
+        }
+        setMvp(multiply(vp,meshModel));
         glBindVertexArray(mesh.vao);
         glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
     }
@@ -1036,8 +1095,9 @@ void drawScene(const nexus::VehicleState& state, float steering) {
         setMvp(vp);
         glBindVertexArray(garagePlatformVao);
         glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(garageFloorVertices.size()));
-        if (selectedVehicle==0 && !importedCarGpuMeshes.empty()) {
-            drawImportedCar(vp,state);
+        if (selectedVehicle<kImportedVehicleCount &&
+            importedCarVehicleId==selectedVehicle && !importedCarGpuMeshes.empty()) {
+            drawImportedCar(vp,state,0.0f);
         } else {
             glBindVertexArray(carVao);
             setMvp(multiply(vp,carModelMatrix(state)));
@@ -1060,8 +1120,9 @@ void drawScene(const nexus::VehicleState& state, float steering) {
     }
 
     if (cameraMode!=2) {
-        if (selectedVehicle==0 && !importedCarGpuMeshes.empty()) {
-            drawImportedCar(vp,state);
+        if (selectedVehicle<kImportedVehicleCount &&
+            importedCarVehicleId==selectedVehicle && !importedCarGpuMeshes.empty()) {
+            drawImportedCar(vp,state,steering);
         } else {
             glUniform1i(useTextureLocation,0);
             glBindVertexArray(carVao);
@@ -1153,7 +1214,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         completedLaps=0;
         raceSession=nexus::RaceSession{};
     }
-    loadImportedCarCpu();
+    loadImportedCarCpu(selectedVehicle);
     buildCar();
     buildWheelMesh();
     buildGaragePlatform(garageFloorVertices);
@@ -1166,7 +1227,8 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         destroyGpuResources();
         return;
     }
-    uploadImportedCarGpu();
+    if (importedCarCpuReady && importedCarVehicleId==selectedVehicle)
+        uploadImportedCarGpu();
     applyMapSky();
     previousFrame=std::chrono::steady_clock::now();
     LOGI("NEXUS Racing 3D scene initialized");
@@ -1288,12 +1350,16 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectVehicle(JNIEnv*,jclass,jint veh
         vehicleState.collisionImpulse=0.0f;
         vehicleState.collided=false;
     }
-    loadImportedCarCpu();
+    loadImportedCarCpu(safeVehicle);
     buildCar();
     buildWheelMesh();
-    if (!updateMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||
-        !updateMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW)) {
-        LOGE("Unable to upload selected vehicle meshes");
+    if (carVao!=0 && wheelVao!=0) {
+        if (!updateMesh(carVao,carVbo,carVertices,GL_STATIC_DRAW) ||
+            !updateMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW)) {
+            LOGE("Unable to upload selected vehicle meshes");
+        }
+        if (importedCarCpuReady && importedCarVehicleId==safeVehicle)
+            uploadImportedCarGpu();
     }
     LOGI("Selected vehicle: %d",safeVehicle);
 }

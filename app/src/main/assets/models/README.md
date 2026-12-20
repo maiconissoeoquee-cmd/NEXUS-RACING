@@ -1,6 +1,10 @@
 # Vehicle model assets
 
-Place the licensed primary car model here as:
-models/lamborghini_centenario_lp-770_interior_sdc.glb
+The native renderer supports two optional GLB vehicle slots:
 
-The runtime renderer loads this file optionally. If it is absent or invalid, NEXUS RACING uses its procedural vehicle fallback. Do not add source ZIP archives or models without redistribution rights. Keep model attribution in the repository-level ASSET_CREDITS.md and the future in-game Credits screen.
+1. models/lamborghini_centenario_lp-770_interior_sdc.glb — primary Centenario LP-770 (slot 0).
+2. models/fictional_supercar_-_v12_goblin.glb — secondary V12 Goblin (slot 1). The importer recognizes its car_wheel_FL, car_wheel_FR, car_wheel_BL, and car_wheel_BR wheel nodes for rolling animation and front steering.
+
+Place the licensed files in this directory using the exact names above. The renderer loads only the currently selected detailed model to limit simultaneous CPU/GPU memory use. If a file is absent, malformed, or fails GPU upload, the matching procedural vehicle remains available as a fallback.
+
+The supplied Centenario and V12 models are recorded as CC BY 4.0 in the repository-level ASSET_CREDITS.md. Preserve creator/source attribution and indicate modifications in release credits before distributing builds. Keep source ZIP archives and unrelated assets outside the runtime asset bundle.

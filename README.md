@@ -10,7 +10,7 @@ NEXUS RACING is an Android racing game in active development, built on the exist
 - Themed procedural scenery: city buildings, gantry and street lamps; tropical coastline with beach/water/palms/huts/lighthouse and beach details; mountain terrain/rocks/tunnel with reflective posts and warning boards.
 - Curved road-edge collision shared with the same track centerline used by the renderer.
 - Lap rollover and route telemetry. Selected region/vehicle and best cumulative distance/laps per region are saved locally on Android.
-- Three selectable vehicle configurations with distinct procedural fallback body silhouettes and matching handling/performance profiles. Shells include glazing, hood detail, mirrors, grille, lights, skirts and model-specific accents; wheels are separate meshes with rolling animation, front steering and suspension-following height.
+- Three selectable vehicle configurations: optional Centenario LP-770 and V12 Goblin GLB models in slots 0/1, each with a procedural fallback, plus a procedural Muscle Classic. The V12 importer recognizes four named wheel nodes for wheel roll and front steering; all three slots retain matching handling/performance profiles.
 - On-screen steering, accelerator, brake, and handbrake controls with multi-touch input.
 - Three camera modes: close chase, wide chase and cockpit, with smoothed chase-camera movement.
 - Live km/h speedometer, gear indicator, mini-map illustration, drift angle/status indicator, race countdown, lap progress and elapsed timer.
@@ -71,7 +71,7 @@ Only ship art/audio assets with verified redistribution rights. Record each sour
 The current renderer still uses procedural vertex-color meshes. Detailed GLB models and city packs are being audited before runtime integration; they are not yet represented as playable in-game assets. See ASSET_CREDITS.md and docs/ASSET_INTAKE.md. Use python tools/audit_glb_assets.py <asset.glb|asset.zip> to inspect model structure, embedded license metadata, and archive contents without extracting ZIP files.
 
 
-GLB importer foundation: app/src/main/cpp/gltf_asset.* extracts active-scene triangle meshes, node world transforms, normals, UV0 and basic material factors for host tests. It is not connected to live rendering yet; embedded image decoding and GPU submission remain follow-up work.
+GLB importer foundation: app/src/main/cpp/gltf_asset.* extracts active-scene triangle meshes, node world transforms, normals, UV0, basic material factors, embedded images and scene bounds. The Android renderer can submit the selected optional vehicle and its base-color textures when the binary asset is present.
 
 
 The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src/main/cpp/third_party/CGLTF_LICENSE.txt. It parses scene geometry and metadata for runtime rendering as well as host tests.
@@ -80,4 +80,4 @@ The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src
 The GLB CPU importer also preserves embedded images and maps base-color texture references. The gltf_texture module decodes image bytes to RGBA using upstream stb_image v2.34; the Android renderer uploads base-color textures and renders them when a model asset is present.
 
 
-The Android renderer can load an optional detailed vehicle from app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb and fits its imported bounds into the game vehicle space. The binary asset is not bundled in the repository yet, so the procedural Centenario fallback remains active until the model is packaged and device validation is complete. The other two vehicles also use procedural fallback meshes; imported wheel-node animation and final device validation remain pending.
+The Android renderer supports optional detailed vehicles at app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb and app/src/main/assets/models/fictional_supercar_-_v12_goblin.glb. It loads only the selected model, fits its bounds into the game vehicle space, and uses the V12 named wheel nodes for roll/front steering. The GLB binaries are still outside the repository asset bundle, so the procedural fallbacks remain active until the two files are packaged and visually validated on Android. The third Muscle Classic remains procedural.

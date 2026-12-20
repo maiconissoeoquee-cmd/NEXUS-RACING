@@ -2,7 +2,7 @@
 
 ## Current technical baseline
 
-The current renderer builds colored procedural vertices and submits them through OpenGL ES 3.0. It does not yet load glTF/GLB scenes, textures, PBR materials, or authored node hierarchies. The uploaded models are therefore inspected candidates, not integrated game content yet. Dropping the raw files into the APK would only increase its size without displaying them.
+The renderer uses procedural geometry as a safe fallback and can optionally load one selected GLB vehicle through Android AssetManager. The Centenario and V12 Goblin have separate vehicle slots; the loader keeps only one imported model in CPU/GPU memory at a time, preserves active-scene node transforms, indexed geometry, normals, UV0 and base-color textures, and fits imported bounds into vehicle space. V12 wheel primitives are associated with named FL/FR/BL/BR pivot nodes for rolling animation and front steering. The two source GLB binaries have not yet been copied into the repository Android assets directory, so current builds still use procedural fallbacks until packaging is completed.
 
 ## Supplied asset audit
 
@@ -20,19 +20,19 @@ Triangle and mesh counts are an intake estimate from the supplied GLB metadata/a
 
 ## Integration order
 
-1. **Importer foundation:** cgltf 1.15 (MIT) is now vendored and a CPU-side GLB parser is host-tested. It extracts active-scene triangle primitives, indices, node world transforms, normals, UV0, basic base-color/metallic/roughness factors, texture references, and scene bounds. Embedded image decoding and the GPU material path are still pending.
-2. **Material/render path:** extend the current position/color shader path to normals, UVs, base-color factors and textures first. Add metallic/roughness and supported material extensions incrementally; unsupported extensions must fall back visibly and safely rather than fail loading.
-3. **First in-game car:** import the Centenario into a dedicated asset bundle, normalize its scale/orientation, keep its hierarchy, and test wheel/steering animation. If its authored animation is unsuitable for the driving rig, use the V12 Goblin node names to validate a separate wheel/suspension rig.
+1. **Importer foundation:** cgltf 1.15 (MIT) is vendored and a CPU-side GLB parser is host-tested. It extracts active-scene triangle primitives, indices, node world transforms, normals, UV0, base-color/metallic/roughness factors, texture references, and scene bounds. Embedded image decoding, base-color GPU texture upload, and indexed mesh submission are implemented.
+2. **Material/render path:** current runtime support includes vertex color, UV0 and base-color factors/textures. Metallic/roughness PBR lighting, normal/emissive maps, alpha modes and authored animation clips remain pending; unsupported features must continue to fall back safely.
+3. **First in-game cars:** package the Centenario and V12 at the documented Android asset paths. Bounds fitting and V12 wheel-node roll/front steering are implemented in code, but must be visually checked on an Android device. The Centenario authored animation clip and suspension-node motion are not yet played.
 4. **Performance tiers:** produce high/medium/low LODs, use mipmaps, reduce draw calls by grouping compatible materials, and compress textures for the target GPU. OpenGL ES 3.0 guarantees ETC2/EAC; ASTC must be selected only after checking device support.
 5. **City dressing:** convert a small, curated subset from the two city packs; prefer instancing for repeated props, add simple collision proxies, and keep distant scenery at lower detail.
 6. **Audio and atmosphere:** add licensed engine, tire, road, and ambience sounds; then add environment lighting, day/night and weather as independent tested features.
 
 ## Acceptance gates
 
-- A valid GLB loads without crashing and reports useful parser errors for malformed files.
+- A valid packaged GLB loads without crashing and reports useful parser errors for malformed files; a missing/invalid model leaves the procedural fallback playable.
 - Scene node transforms and mesh bounds are preserved; the car is upright, correctly scaled, and aligned with the existing vehicle coordinate system.
 - Base-color textures appear correctly; missing/unsupported texture or material features use a documented fallback.
-- Wheels rotate and front wheels steer without breaking the source model hierarchy.
+- V12 named wheel meshes rotate and front wheels steer around their imported pivots without breaking the source model hierarchy; validate pivot placement visually on a device.
 - GL resources are released and rebuilt correctly on EGL context loss.
 - Low/Medium/High/Extreme settings change real renderer budgets (LOD, texture resolution, view distance, shadows/effects), not just labels.
 - Native regression tests remain green; Android/device visual and thermal checks happen before the next APK milestone.
@@ -51,12 +51,14 @@ The GLB parser is in app/src/main/cpp/gltf_asset.* and its upstream dependency/l
 
 - [x] GLB CPU import preserves embedded image bytes, MIME types, texture-to-image mapping, and base-color texture references.
 - [x] Vendor stb_image v2.34 (public domain) and add a bounds-checked RGBA decoder with host tests.
-- [ ] Connect decoded textures to Android OpenGL ES 3.0 GPU resources and the vehicle material shader.
+- [x] Connect decoded base-color textures to Android OpenGL ES 3.0 GPU resources and the vehicle material shader.
+- [ ] Add PBR lighting, alpha modes, normal/emissive maps and authored animation playback.
 
 
 ## Android runtime bridge
 
 - [x] Java passes a retained Android AssetManager handle into native code before the GL surface starts.
-- [x] Native code looks for the primary car at app/src/main/assets/models/lamborghini_centenario_lp-770_interior_sdc.glb, reads it with a 128 MiB asset-size guard, parses it through cgltf, decodes embedded images, uploads indexed mesh buffers and base-color textures, and draws it in vehicle slot 0.
+- [x] Native code supports the Centenario (slot 0) and V12 Goblin (slot 1) at their documented Android assets paths, reads the selected model with a 128 MiB size guard, parses it through cgltf, decodes embedded images, uploads indexed mesh buffers/base-color textures, and draws it in the selected slot.
+- [x] V12 named wheel nodes are mapped to GPU primitives for pivot-based wheel roll and front steering.
 - [x] The current procedural vehicle remains the fallback whenever the GLB is absent or fails parsing/upload. EGL context recreation releases GPU buffers/textures and re-uploads from retained CPU data.
-- [ ] The uploaded user GLB is not yet committed under that Android assets path; until the binary is packaged, the game will continue to show the procedural fallback. Android SDK/emulator verification is still required.
+- [ ] The Centenario and V12 binary files are not yet committed under their Android assets paths; until those binaries are packaged, the game will continue to show procedural fallbacks. Android/device visual verification is still required.

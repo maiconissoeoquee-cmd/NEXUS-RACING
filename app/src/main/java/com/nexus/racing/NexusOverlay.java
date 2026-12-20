@@ -42,7 +42,7 @@ final class NexusOverlay extends View {
         "Avenida urbana • noite e luzes", "Orla tropical • pôr do sol", "Rodovia de altitude • curvas"
     };
     private static final String[] CAR_NAMES = {
-        "CENTENARIO LP-770", "GT-R TRACK SPEC", "MUSCLE CLASSIC"
+        "CENTENARIO LP-770", "V12 GOBLIN", "MUSCLE CLASSIC"
     };
     private static final String[] CAR_SPECS = {
         "SUPERCAR  •  MOTOR CENTRAL", "COUPÉ PERFORMANCE  •  TRAÇÃO ESPORTIVA",
