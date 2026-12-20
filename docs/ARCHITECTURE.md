@@ -64,3 +64,8 @@ Thermal throttling, sustained frame-time measurement, and device capability chec
 ## Imported glTF content
 
 The CPU-side GLB importer uses upstream cgltf 1.15 in app/src/main/cpp/third_party, with the MIT license retained alongside the source. It currently extracts active-scene triangle primitives and basic vertex/material data for host testing. Android asset loading, embedded texture decoding, PBR rendering, and animation playback remain separate follow-up work; no GLB model is drawn by the live renderer yet.
+
+
+## Embedded images
+
+GLB CPU import also retains embedded image bytes and texture/image mapping. The gltf_texture module decodes supported images to RGBA using stb_image, with the upstream public-domain header and notice retained. GPU texture uploads and material shader binding are not yet wired into the live renderer.

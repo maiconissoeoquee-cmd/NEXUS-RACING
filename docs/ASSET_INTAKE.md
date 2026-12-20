@@ -45,3 +45,10 @@ Do not add all source ZIPs or every raw model to the application. Keep source ar
 ## Implemented importer foundation
 
 The GLB parser is in app/src/main/cpp/gltf_asset.* and its upstream dependency/license are in app/src/main/cpp/third_party. It is deliberately a CPU data layer at this stage: it does not decode embedded image bytes, upload GPU textures, render PBR materials, or play animation clips. Native regression coverage builds a synthetic binary GLB and verifies indexed geometry, node translation, material factors, bounds, generated normals, and rejection of invalid input.
+
+
+## Embedded image stage
+
+- [x] GLB CPU import preserves embedded image bytes, MIME types, texture-to-image mapping, and base-color texture references.
+- [x] Vendor stb_image v2.34 (public domain) and add a bounds-checked RGBA decoder with host tests.
+- [ ] Connect decoded textures to Android OpenGL ES 3.0 GPU resources and the vehicle material shader.

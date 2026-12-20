@@ -192,6 +192,32 @@ bool VisitNode(const cgltf_data* data, const cgltf_node* node,
         if (!VisitNode(data,node->children[i],output,error,depth+1)) return false;
     return true;
 }
+void ReadImagesAndTextures(const cgltf_data* data, GltfAsset* output) {
+    output->images.reserve(static_cast<std::size_t>(data->images_count));
+    for (cgltf_size i=0;i<data->images_count;++i) {
+        const cgltf_image& source=data->images[i];
+        GltfImage image;
+        if (source.mime_type) image.mimeType=source.mime_type;
+        if (source.buffer_view) {
+            const std::uint8_t* bytes=static_cast<const std::uint8_t*>(
+                cgltf_buffer_view_data(source.buffer_view));
+            if (bytes && source.buffer_view->size>0)
+                image.bytes.assign(bytes,bytes+source.buffer_view->size);
+        }
+        output->images.push_back(std::move(image));
+    }
+    output->textures.reserve(static_cast<std::size_t>(data->textures_count));
+    for (cgltf_size i=0;i<data->textures_count;++i) {
+        GltfTexture texture;
+        if (data->textures[i].image) {
+            const cgltf_size index=cgltf_image_index(data,data->textures[i].image);
+            if (index<data->images_count && index<=static_cast<cgltf_size>(std::numeric_limits<int>::max()))
+                texture.imageIndex=static_cast<int>(index);
+        }
+        output->textures.push_back(texture);
+    }
+}
+
 void ReadMaterials(const cgltf_data* data, GltfAsset* output) {
     output->materials.reserve(static_cast<std::size_t>(data->materials_count));
     for (cgltf_size i=0;i<data->materials_count;++i) {
@@ -250,6 +276,7 @@ bool LoadGlbFromMemory(const void* bytes,std::size_t size,GltfAsset* output,std:
         cgltf_free(parsed);
         return false;
     }
+    ReadImagesAndTextures(parsed,output);
     ReadMaterials(parsed,output);
     const cgltf_scene* scene=parsed->scene;
     if (!scene && parsed->scenes_count>0) scene=&parsed->scenes[0];

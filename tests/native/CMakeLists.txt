@@ -34,3 +34,8 @@ add_executable(gltf_asset_tests
 target_include_directories(gltf_asset_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(gltf_asset_tests PRIVATE -UNDEBUG)
 add_test(NAME gltf_asset_tests COMMAND gltf_asset_tests)
+
+add_executable(gltf_texture_tests gltf_texture_tests.cpp ../../app/src/main/cpp/gltf_texture.cpp)
+target_include_directories(gltf_texture_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(gltf_texture_tests PRIVATE -UNDEBUG)
+add_test(NAME gltf_texture_tests COMMAND gltf_texture_tests)

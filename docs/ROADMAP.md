@@ -45,3 +45,10 @@ The vehicle model is a deterministic game-oriented approximation. It is not a va
 
 - [x] Vendor cgltf 1.15 (MIT) and add a host-tested CPU loader for GLB triangle meshes, node world transforms, positions, normals, UV0, basic material factors, texture references, and scene bounds.
 - [ ] Next: Android AssetManager bridge, embedded image decoding, OpenGL ES texture/material path, model GPU buffers, and vehicle node animation. The current importer is not yet connected to live rendering.
+
+
+## GLB texture foundation
+
+- [x] Preserve embedded image bytes and texture/image relationships during GLB CPU import.
+- [x] Add a host-testable RGBA image decoder.
+- [ ] Upload decoded textures to OpenGL ES and render imported materials in the driving scene.

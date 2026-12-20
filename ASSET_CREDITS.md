@@ -57,3 +57,9 @@ This file records third-party assets considered for inclusion. Only assets with 
 - CC BY assets require appropriate attribution and an indication of changes when modified.
 - CC0 assets do not require attribution, but creator credit is retained here for provenance.
 - Do not ship a file whose license or origin is unclear.
+
+
+## Runtime code dependencies
+
+- cgltf 1.15 — MIT; see app/src/main/cpp/third_party/CGLTF_LICENSE.txt.
+- stb_image v2.34 — public domain; see app/src/main/cpp/third_party/STB_IMAGE_NOTICE.txt and the retained upstream header.

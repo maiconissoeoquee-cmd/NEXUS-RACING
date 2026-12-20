@@ -10,6 +10,13 @@ struct GltfVertex {
     float normal[3]{};
     float uv0[2]{};
 };
+struct GltfImage {
+    std::string mimeType;
+    std::vector<std::uint8_t> bytes;
+};
+struct GltfTexture {
+    int imageIndex = -1;
+};
 struct GltfMaterial {
     float baseColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
     float metallic = 1.0f;
@@ -32,6 +39,8 @@ struct GltfNodeInfo {
 struct GltfAsset {
     std::vector<GltfPrimitive> primitives;
     std::vector<GltfMaterial> materials;
+    std::vector<GltfImage> images;
+    std::vector<GltfTexture> textures;
     std::vector<GltfNodeInfo> nodes;
     float boundsMin[3]{};
     float boundsMax[3]{};

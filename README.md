@@ -73,3 +73,6 @@ GLB importer foundation: app/src/main/cpp/gltf_asset.* extracts active-scene tri
 
 
 The GLB CPU importer uses upstream cgltf 1.15; its MIT notice is kept in app/src/main/cpp/third_party/CGLTF_LICENSE.txt. It currently parses scene geometry and metadata for tests, not live vehicle rendering.
+
+
+The GLB CPU importer also preserves embedded images and maps base-color texture references. The gltf_texture module decodes image bytes to RGBA using upstream stb_image v2.34; GPU texture upload and live material rendering remain pending.
