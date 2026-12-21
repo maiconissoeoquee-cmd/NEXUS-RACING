@@ -1685,6 +1685,7 @@ void loadCityAssetsCpu() {
             }
             // Preserve the supplied Downtown base-color texture at its original resolution.
             decodedImages[imageIndex]=std::move(fullImage);
+        }
         for (auto& image:parsed.images) { image.bytes.clear(); image.bytes.shrink_to_fit(); }
         cityAssetDecodedImages[assetId]=std::move(decodedImages);
         cityAssetSources[assetId]=std::move(parsed);
