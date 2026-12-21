@@ -35,6 +35,8 @@ jobs:
         run: bash tools/fetch_city_assets.sh
       - name: Unpack NEXUS asset packs
         run: bash tools/unpack_asset_packs.sh
+      - name: Install icon generator dependency
+        run: python3 -m pip install --disable-pip-version-check Pillow
       - name: Ensure launcher icon
         run: python3 tools/ensure_launcher_icon.py
       - uses: actions/setup-java@v4
@@ -46,7 +48,6 @@ jobs:
           gradle-version: '8.11.1'
       - uses: android-actions/setup-android@v3
         with:
-          # The removed legacy SDK package "tools" must not be requested.
           packages: platform-tools
       - name: Install pinned Android SDK components
         run: sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
@@ -70,7 +71,6 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          # GitHub's Linux hosted VM may not expose KVM; emulator explicitly supports TCG fallback.
           ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 35
