@@ -4,12 +4,14 @@ import android.content.Context;
 import android.opengl.GLSurfaceView;
 
 final class GameSurface extends GLSurfaceView {
+    interface StartupListener { void onEngineStartupResult(boolean ready); }
+
     private final NativeRenderer renderer;
 
-    GameSurface(Context context) {
+    GameSurface(Context context, StartupListener startupListener) {
         super(context);
         setEGLContextClientVersion(3);
-        renderer = new NativeRenderer(context.getAssets());
+        renderer = new NativeRenderer(context.getAssets(), startupListener);
         setRenderer(renderer);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         setPreserveEGLContextOnPause(true);

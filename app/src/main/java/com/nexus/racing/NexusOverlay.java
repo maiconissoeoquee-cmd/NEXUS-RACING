@@ -73,7 +73,9 @@ final class NexusOverlay extends View {
     private int selectedVehicle = 0;
     private boolean garageArsenalMode = false;
     private int selectedArsenalAsset = 0;
-    private int graphicsQuality = 2;
+    private int graphicsQuality = 3;
+    private boolean engineReady = false;
+    private String engineStatus = "PREPARANDO O MOTOR 3D";
     private static final String[] GRAPHICS_NAMES = {"BAIXO", "MÉDIO", "ALTO", "EXTREMO"};
     private static final String[] GRAPHICS_HINTS = {
         "Mais leve • melhor FPS", "Equilíbrio visual e desempenho",
@@ -124,6 +126,7 @@ final class NexusOverlay extends View {
     private final Runnable telemetryTick = new Runnable() {
         @Override public void run() {
             if (!telemetryEnabled || !telemetryRunning) return;
+            if (!engineReady) { handler.postDelayed(this, 100L); return; }
             float[] values = null;
             try {
                 values = NativeRenderer.nativeGetTelemetry();
@@ -200,7 +203,7 @@ final class NexusOverlay extends View {
         SharedPreferences preferences = context.getSharedPreferences("nexus_racing", Context.MODE_PRIVATE);
         selectedMap = Math.max(0, Math.min(2, preferences.getInt("selected_region", 0)));
         selectedVehicle = Math.max(0, Math.min(2, preferences.getInt("selected_vehicle", 0)));
-        graphicsQuality = Math.max(0, Math.min(3, preferences.getInt("graphics_quality", 2)));
+        graphicsQuality = Math.max(0, Math.min(3, preferences.getInt("graphics_quality", 3)));
         // Keep the overlay on Android's normal hardware-accelerated Canvas path.
         startTelemetry();
         handler.postDelayed(introTick, 16L);
@@ -210,6 +213,12 @@ final class NexusOverlay extends View {
         if (!telemetryEnabled || telemetryRunning) return;
         telemetryRunning = true;
         handler.post(telemetryTick);
+    }
+
+    void setEngineStatus(String status, boolean ready) {
+        engineStatus = status == null ? "INICIALIZANDO MOTOR 3D" : status;
+        engineReady = ready;
+        invalidate();
     }
 
     private void stopTelemetry() {
@@ -336,31 +345,41 @@ final class NexusOverlay extends View {
         }
     }
 
-    private void drawBrand(Canvas c, float x, float y, float size) {
-        text(c,"NEXUS",x,y,size,0xFFF0F2F4,true,Paint.Align.LEFT);
-        text(c,"RACING",x+size*2.35f*unit(),y+size*0.78f*unit(),size*0.64f,
-             0xFFFF303A,true,Paint.Align.LEFT);
-        stroke(paint,0xFFE32632,2.5f*unit());
-        c.drawLine(x,y+size*0.18f*unit(),x+size*3.1f*unit(),y+size*0.18f*unit(),paint);
+    private void drawLogoMark(Canvas c,float cx,float cy,float size,int alpha) {
+        float half=size*0.5f; fill(paint,(alpha<<24)|0x003A1239);
+        c.drawRoundRect(new RectF(cx-half,cy-half,cx+half,cy+half),size*0.27f,size*0.27f,paint);
+        Path body=new Path(); body.moveTo(cx-size*0.43f,cy+size*0.04f); body.lineTo(cx-size*0.31f,cy-size*0.10f);
+        body.lineTo(cx-size*0.02f,cy-size*0.23f); body.lineTo(cx+size*0.24f,cy-size*0.23f);
+        body.lineTo(cx+size*0.43f,cy-size*0.07f); body.lineTo(cx+size*0.46f,cy+size*0.05f); body.close();
+        fill(paint,(alpha<<24)|0x001F9ED0); c.drawPath(body,paint);
+        Path glass=new Path(); glass.moveTo(cx-size*0.24f,cy-size*0.11f); glass.lineTo(cx-size*0.01f,cy-size*0.20f);
+        glass.lineTo(cx+size*0.21f,cy-size*0.20f); glass.lineTo(cx+size*0.34f,cy-size*0.08f); glass.close();
+        fill(paint,(alpha<<24)|0x000C1B2D); c.drawPath(glass,paint);
+        float wy=cy+size*0.13f,wr=size*0.105f; fill(paint,(alpha<<24)|0x00070D17);
+        c.drawCircle(cx-size*0.29f,wy,wr,paint); c.drawCircle(cx+size*0.29f,wy,wr,paint);
+        stroke(paint,(alpha<<24)|0x0065E2F8,Math.max(1.5f,size*0.023f));
+        c.drawCircle(cx-size*0.29f,wy,wr,paint); c.drawCircle(cx+size*0.29f,wy,wr,paint);
+        stroke(paint,(alpha<<24)|0x0065E2F8,Math.max(1.5f,size*0.018f));
+        c.drawLine(cx-size*0.34f,cy+size*0.36f,cx+size*0.34f,cy+size*0.36f,paint);
     }
-
+    private void drawBrand(Canvas c,float x,float y,float size) {
+        float mark=42.0f*unit(); drawLogoMark(c,x+mark*0.52f,y-size*0.22f*unit(),mark,255);
+        float tx=x+mark*1.12f; text(c,"NEXUS",tx,y,size,0xFFF0F2F4,true,Paint.Align.LEFT);
+        text(c,"RACING",tx+size*2.35f*unit(),y+size*0.78f*unit(),size*0.64f,0xFF39C9F2,true,Paint.Align.LEFT);
+        stroke(paint,0xFF26AFCF,2.5f*unit()); c.drawLine(tx,y+size*0.18f*unit(),tx+size*3.1f*unit(),y+size*0.18f*unit(),paint);
+    }
     private void drawIntro(Canvas c) {
-        fill(paint, Color.BLACK);
-        c.drawRect(0, 0, w(), h(), paint);
-        int alpha = Math.max(0, Math.min(255, Math.round(introAlpha * 255.0f)));
-        int white = (alpha << 24) | 0x00F1F4F7;
-        int red = (alpha << 24) | 0x00FF3542;
-        float centerX = w() * 0.5f;
-        float centerY = h() * 0.5f;
-        stroke(paint, (alpha << 24) | 0x00B51F2B, 2.0f * unit());
-        c.drawLine(centerX - w()*0.16f, centerY - 22.0f*unit(),
-                   centerX + w()*0.16f, centerY - 22.0f*unit(), paint);
-        text(c, "NEXUS RACING", centerX, centerY - 38.0f*unit(), 30.0f,
-             white, true, Paint.Align.CENTER);
-        text(c, "DESENVOLVIDO POR", centerX, centerY + 14.0f*unit(), 13.0f,
-             white, true, Paint.Align.CENTER);
-        text(c, "MAICON", centerX, centerY + 57.0f*unit(), 27.0f,
-             red, true, Paint.Align.CENTER);
+        fill(paint,0xFF05070D); c.drawRect(0,0,w(),h(),paint);
+        int alpha=Math.max(0,Math.min(255,Math.round(introAlpha*255.0f))); float cx=w()*0.5f,cy=h()*0.5f;
+        drawLogoMark(c,cx,cy-55.0f*unit(),126.0f*unit(),alpha);
+        text(c,"NEXUS",cx,cy+42.0f*unit(),32.0f,(alpha<<24)|0x00F1F4F7,true,Paint.Align.CENTER);
+        text(c,"RACING",cx,cy+72.0f*unit(),19.0f,(alpha<<24)|0x0039C9F2,true,Paint.Align.CENTER);
+        text(c,"DESENVOLVIDO POR MAICON",cx,cy+103.0f*unit(),11.0f,(alpha<<24)|0x00AAB7C8,false,Paint.Align.CENTER);
+        RectF bar=new RectF(cx-88.0f*unit(),cy+124.0f*unit(),cx+88.0f*unit(),cy+128.0f*unit());
+        fill(paint,(alpha<<24)|0x00202A39); c.drawRoundRect(bar,3.0f*unit(),3.0f*unit(),paint);
+        float pulse=0.22f+0.48f*(0.5f+0.5f*(float)Math.sin(SystemClock.uptimeMillis()/260.0));
+        fill(paint,(alpha<<24)|0x0039C9F2); c.drawRoundRect(new RectF(bar.left,bar.top,bar.left+bar.width()*pulse,bar.bottom),3.0f*unit(),3.0f*unit(),paint);
+        text(c,engineStatus,cx,cy+153.0f*unit(),10.0f,(alpha<<24)|0x00AAB7C8,false,Paint.Align.CENTER);
     }
 
     private void drawHome(Canvas c) {
@@ -377,6 +396,7 @@ final class NexusOverlay extends View {
         button(c,homeGarageRect(),"GARAGEM  •  " + CAR_NAMES[selectedVehicle],false);
         button(c,homeSettingsRect(),"GRÁFICOS  •  " + GRAPHICS_NAMES[graphicsQuality],false);
 
+        text(c,engineStatus,w()*0.075f,h()*0.93f,10.0f,engineReady?0xFF39C9F2:0xFFFF6872,false,Paint.Align.LEFT);
         // Stylized vector car and tachometer echo the supplied black/red racing artwork.
         drawHeroCar(c,w()*0.68f,h()*0.58f,1.0f);
         stroke(paint,0x88FF2836,3.0f*unit());

@@ -1,39 +1,33 @@
 package com.nexus.racing;
 
-import android.opengl.GLSurfaceView;
 import android.content.res.AssetManager;
+import android.opengl.GLSurfaceView;
+import android.util.Log;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 final class NativeRenderer implements GLSurfaceView.Renderer {
+    private static final String TAG="NexusStartup";
     private final AssetManager assetManager;
-
-    static {
-        System.loadLibrary("nexus_engine");
+    private final GameSurface.StartupListener startupListener;
+    private boolean startupReported=false;
+    static { System.loadLibrary("nexus_engine"); }
+    NativeRenderer(AssetManager manager,GameSurface.StartupListener listener) {
+        assetManager=manager; startupListener=listener; nativeSetAssetManager(assetManager);
     }
-
-    NativeRenderer(AssetManager manager) {
-        assetManager = manager;
-        nativeSetAssetManager(assetManager);
+    @Override public void onSurfaceCreated(GL10 gl,EGLConfig config) {
+        nativeInit(); boolean ready=nativeIsInitialized();
+        Log.i(TAG,"Native scene initialization result: "+ready);
+        if(!startupReported&&startupListener!=null) { startupReported=true; startupListener.onEngineStartupResult(ready); }
     }
-
-    @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-        nativeInit();
-    }
-
-    @Override public void onSurfaceChanged(GL10 gl, int width, int height) {
-        nativeResize(width, height);
-    }
-
-    @Override public void onDrawFrame(GL10 gl) {
-        nativeFrame();
-    }
-
+    @Override public void onSurfaceChanged(GL10 gl,int width,int height) { nativeResize(width,height); }
+    @Override public void onDrawFrame(GL10 gl) { nativeFrame(); }
     static native void nativeSetAssetManager(AssetManager manager);
     static native void nativeInit();
-    static native void nativeResize(int width, int height);
+    static native boolean nativeIsInitialized();
+    static native void nativeResize(int width,int height);
     static native void nativeFrame();
-    static native void nativeSetInput(float steering, float throttle, float brake, float handbrake);
+    static native void nativeSetInput(float steering,float throttle,float brake,float handbrake);
     static native void nativeSetPlayerInput(float forward,float strafe,float lookDelta);
     static native void nativeExitVehicle();
     static native void nativeEnterVehicle();

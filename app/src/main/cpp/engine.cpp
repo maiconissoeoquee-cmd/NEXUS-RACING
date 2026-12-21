@@ -2706,6 +2706,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSetAssetManager(JNIEnv* env,jclass,jo
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     // onSurfaceCreated can run again after EGL context loss; rebuild all GL objects.
+    LOGI("NEXUS 3D native initialization started");
     destroyGpuResources();
     const GLuint vertex=compileShader(GL_VERTEX_SHADER,vertexShaderSource);
     const GLuint fragment=compileShader(GL_FRAGMENT_SHADER,fragmentShaderSource);
@@ -2809,6 +2810,10 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     applyMapSky();
     previousFrame=std::chrono::steady_clock::now();
     LOGI("NEXUS Racing 3D scene initialized");
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeIsInitialized(JNIEnv*,jclass) {
+    return (program != 0 && mvpLocation >= 0) ? JNI_TRUE : JNI_FALSE;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeResize(JNIEnv*,jclass,jint w,jint h) {
