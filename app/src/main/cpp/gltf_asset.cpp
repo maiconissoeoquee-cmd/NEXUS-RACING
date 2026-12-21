@@ -246,6 +246,10 @@ void ReadMaterials(const cgltf_data* data, GltfAsset* output) {
         } else if (source.has_pbr_specular_glossiness) {
             const auto& pbr=source.pbr_specular_glossiness;
             std::copy(pbr.diffuse_factor,pbr.diffuse_factor+4,material.baseColor);
+            std::copy(pbr.specular_factor,pbr.specular_factor+3,material.specularColor);
+            material.metallic=0.0f;
+            material.roughness=std::clamp(1.0f-pbr.glossiness_factor,0.08f,1.0f);
+            material.useSpecularColor=true;
             baseColorTexture=&pbr.diffuse_texture;
         }
         if (baseColorTexture && baseColorTexture->texture) {

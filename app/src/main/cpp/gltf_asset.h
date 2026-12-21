@@ -19,9 +19,11 @@ struct GltfTexture {
 };
 struct GltfMaterial {
     float baseColor[4]{1.0f, 1.0f, 1.0f, 1.0f};
-    float metallic = 1.0f;
-    float roughness = 1.0f;
+    float specularColor[3]{0.04f, 0.04f, 0.04f};
+    float metallic = 0.0f;
+    float roughness = 0.82f;
     int baseColorTexture = -1;
+    bool useSpecularColor = false;
     bool doubleSided = false;
 };
 struct GltfPrimitive {

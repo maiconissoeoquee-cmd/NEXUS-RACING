@@ -44,6 +44,8 @@ struct ImportedGpuMesh {
     float wheelPivot[3]{};
     float metallic=0.0f;
     float roughness=0.82f;
+    float specularColor[3]{0.04f,0.04f,0.04f};
+    int useSpecularColor=0;
     int bodyPart=0;            // 0 normal, 1 perna esquerda, 2 perna direita (soldado)
 };
 struct ModelSlot {
@@ -66,7 +68,7 @@ GLuint garagePlatformVao = 0, garagePlatformVbo = 0;
 GLuint sceneFramebuffer = 0, sceneColorTexture = 0, sceneDepthBuffer = 0;
 GLuint screenQuadVao = 0, screenQuadVbo = 0;
 int sceneRenderWidth = 0, sceneRenderHeight = 0;
-int graphicsQuality = 3; // 0 low, 1 medium, 2 high, 3 extreme
+int graphicsQuality = 0; // Conservative first-run profile for mid-range Android devices.
 GLint mvpLocation = -1;
 GLint useTextureLocation = -1;
 GLint baseColorSamplerLocation = -1;
@@ -75,6 +77,8 @@ GLint presentPassLocation = -1;
 GLint modelLocation = -1;
 GLint metallicLocation = -1;
 GLint roughnessLocation = -1;
+GLint specularColorLocation = -1;
+GLint useSpecularColorLocation = -1;
 GLint cameraPositionLocation = -1;
 GLint sunDirectionLocation = -1;
 GLint ambientStrengthLocation = -1;
@@ -958,7 +962,12 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
             const float height=22.0f+static_cast<float>((index*11+(side>0?3:0))%6)*7.0f;
             const int buildingAsset=(index%7==0)?kCityCornerShop:
                                     ((index%3==0)?kCityHighrise:kCityApartment);
-            if (appendCityAssetInstance(out,buildingAsset,p,lateral,side,
+            const int importedBuildingStrideByQuality[4]={4,3,2,1};
+            const int importedBuildingStride=importedBuildingStrideByQuality[
+                std::clamp(graphicsQuality,0,3)];
+            const bool useDetailedCityAsset=(index%importedBuildingStride)==0;
+            if (useDetailedCityAsset &&
+                appendCityAssetInstance(out,buildingAsset,p,lateral,side,
                                         42.0f,34.0f,height+12.0f,true)) continue;
             const int floors=std::max(2,static_cast<int>(height/5.2f));
             const float shade=0.16f+static_cast<float>(index%4)*0.035f;
@@ -1356,6 +1365,8 @@ uniform int uGraphicsQuality;
 uniform int uPresentPass;
 uniform float uMetallic;
 uniform float uRoughness;
+uniform vec3 uSpecularColor;
+uniform int uUseSpecularColor;
 uniform float uAmbientStrength;
 uniform float uNightFactor;
 uniform float uFogDensity;
@@ -1383,12 +1394,16 @@ void main(){
         float specularPower=mix(128.0,5.0,roughness*roughness);
         float specularTerm=pow(max(dot(normal,halfVector),0.0),specularPower)
                            *(1.0-roughness*0.55)*nDotL;
-        vec3 f0=mix(vec3(0.04),base.rgb,metallic);
+        vec3 f0=uUseSpecularColor==1
+            ? clamp(uSpecularColor,vec3(0.0),vec3(1.0))
+            : mix(vec3(0.04),base.rgb,metallic);
         vec3 specular=f0*specularTerm;
-        vec3 diffuse=base.rgb*(1.0-metallic)*
+        float diffuseWeight=uUseSpecularColor==1?1.0:(1.0-metallic);
+        vec3 diffuse=base.rgb*diffuseWeight*
                      (uAmbientStrength+(1.0-uAmbientStrength)*nDotL);
         float fresnel=pow(1.0-nDotV,5.0);
-        base.rgb=diffuse+specular+f0*fresnel*0.035;
+        float ambientSpecular=uUseSpecularColor==1?0.11:0.035;
+        base.rgb=diffuse+specular+f0*fresnel*ambientSpecular;
 
         float windowMask=step(0.055,base.b-base.r)*step(0.055,base.g-base.r)
                          *step(base.r,0.24);
@@ -1548,7 +1563,11 @@ void recreateSceneFramebuffer() {
 bool syncWorldChunks(float worldZ) {
     const float progress=nexus::TrackProgressFromZ(worldZ);
     const int center=static_cast<int>(std::floor(progress/nexus::kWorldChunkLengthMeters));
-    for (int offset=-1;offset<kWorldChunkSlots-1;++offset) {
+    const int aheadByQuality[4]={6,10,16,22};
+    const int maxAhead=aheadByQuality[std::clamp(graphicsQuality,0,3)];
+    // Build only chunks that drawScene can display; the old loop generated all
+    // 24 chunks even on LOW, where only 8 chunks were rendered.
+    for (int offset=-1;offset<=maxAhead;++offset) {
         const int segment=center+offset;
         const int slot=((segment%kWorldChunkSlots)+kWorldChunkSlots)%kWorldChunkSlots;
         WorldChunk& chunk=worldChunks[static_cast<std::size_t>(slot)];
@@ -1568,6 +1587,18 @@ bool syncWorldChunks(float worldZ) {
         }
         chunk.vertexCount=static_cast<GLsizei>(vertices.size());
         chunk.segmentIndex=segment;
+    }
+    // Release chunks that moved outside the selected render-distance window.
+    for (WorldChunk& chunk:worldChunks) {
+        if (chunk.segmentIndex==std::numeric_limits<int>::min()) continue;
+        const int relative=chunk.segmentIndex-center;
+        if (relative>=-1 && relative<=maxAhead) continue;
+        if (chunk.vao) glDeleteVertexArrays(1,&chunk.vao);
+        if (chunk.vbo) glDeleteBuffers(1,&chunk.vbo);
+        chunk.vao=0;
+        chunk.vbo=0;
+        chunk.vertexCount=0;
+        chunk.segmentIndex=std::numeric_limits<int>::min();
     }
     return true;
 }
@@ -1627,6 +1658,7 @@ void destroyGpuResources() {
     graphicsQualityLocation = -1;
     presentPassLocation = -1;
     modelLocation = metallicLocation = roughnessLocation = cameraPositionLocation = -1;
+    specularColorLocation = useSpecularColorLocation = -1;
     sunDirectionLocation = ambientStrengthLocation = nightFactorLocation = -1;
     fogColorLocation = fogDensityLocation = -1;
 }
@@ -1679,12 +1711,13 @@ void loadCityAssetsCpu() {
             nexus::assets::DecodedImage fullImage;
             std::string decodeError;
             if (!nexus::assets::DecodeImageRgba(sourceImage.bytes.data(),
-                    sourceImage.bytes.size(),&fullImage,&decodeError)) {
+                    sourceImage.bytes.size(),&fullImage,&decodeError,512)) {
                 LOGW("City GLB texture %zu decode failed (%s): %s",
                      imageIndex,kCityAssetPaths[assetId],decodeError.c_str());
                 continue;
             }
-            // Preserve the supplied Downtown base-color texture at its original resolution.
+            // City GLBs are vertex-color batched, so 512 px is enough for CPU UV sampling.
+            // Keeping 4K maps here wasted tens of megabytes without adding screen detail.
             decodedImages[imageIndex]=std::move(fullImage);
         }
         for (auto& image:parsed.images) { image.bytes.clear(); image.bytes.shrink_to_fit(); }
@@ -1887,7 +1920,7 @@ bool uploadImportedCarGpu() {
         if (image.bytes.empty()) continue;
         nexus::assets::DecodedImage decoded;
         std::string error;
-        if (!nexus::assets::DecodeImageRgba(image.bytes.data(),image.bytes.size(),&decoded,&error)) {
+        if (!nexus::assets::DecodeImageRgba(image.bytes.data(),image.bytes.size(),&decoded,&error,2048)) {
             LOGE("Skipping unsupported car texture %zu: %s",i,error.c_str());
             continue;
         }
@@ -1918,6 +1951,8 @@ bool uploadImportedCarGpu() {
         }
         float color[4]={0.72f,0.74f,0.78f,1.0f};
         float metallic=0.0f, roughness=0.82f;
+        float specularColor[3]={0.04f,0.04f,0.04f};
+        int useSpecularColor=0;
         GLuint texture=0;
         if (primitive.materialIndex<importedCarAsset.materials.size()) {
             const auto& material=importedCarAsset.materials[primitive.materialIndex];
@@ -1927,6 +1962,8 @@ bool uploadImportedCarGpu() {
             color[3]=material.baseColor[3];
             metallic=material.metallic;
             roughness=material.roughness;
+            std::copy(material.specularColor,material.specularColor+3,specularColor);
+            useSpecularColor=material.useSpecularColor?1:0;
             if (material.baseColorTexture>=0 &&
                 static_cast<std::size_t>(material.baseColorTexture)<importedCarAsset.textures.size()) {
                 const int imageIndex=importedCarAsset.textures[static_cast<std::size_t>(material.baseColorTexture)].imageIndex;
@@ -1945,6 +1982,8 @@ bool uploadImportedCarGpu() {
         mesh.texture=texture;
         mesh.metallic=std::clamp(metallic,0.0f,1.0f);
         mesh.roughness=std::clamp(roughness,0.045f,1.0f);
+        std::copy(specularColor,specularColor+3,mesh.specularColor);
+        mesh.useSpecularColor=useSpecularColor;
         mesh.indexCount=static_cast<GLsizei>(primitive.indices.size());
         const char* wheelNodeNames[4] = {
             "car_wheel_FL","car_wheel_FR","car_wheel_BL","car_wheel_BR"
@@ -2057,10 +2096,18 @@ void drawImportedMeshes(const Mat4& vp,const Mat4& baseModel,float steering) {
         setMvpWithModel(multiply(vp,meshModel),meshModel);
         if (metallicLocation>=0) glUniform1f(metallicLocation,mesh.metallic);
         if (roughnessLocation>=0) glUniform1f(roughnessLocation,mesh.roughness);
+        if (specularColorLocation>=0)
+            glUniform3f(specularColorLocation,mesh.specularColor[0],mesh.specularColor[1],mesh.specularColor[2]);
+        if (useSpecularColorLocation>=0) glUniform1i(useSpecularColorLocation,mesh.useSpecularColor);
         glBindVertexArray(mesh.vao);
         glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
     }
     glUniform1i(useTextureLocation,0);
+    if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
+    if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
+    if (useSpecularColorLocation>=0) glUniform1i(useSpecularColorLocation,0);
+    if (specularColorLocation>=0) glUniform3f(specularColorLocation,0.04f,0.04f,0.04f);
+    glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
 }
 
@@ -2138,7 +2185,7 @@ bool uploadSlotGpu(ModelSlot& slot) {
         if (image.bytes.empty()) continue;
         nexus::assets::DecodedImage decoded;
         std::string error;
-        if (!nexus::assets::DecodeImageRgba(image.bytes.data(),image.bytes.size(),&decoded,&error)) {
+        if (!nexus::assets::DecodeImageRgba(image.bytes.data(),image.bytes.size(),&decoded,&error,1024)) {
             LOGE("Skipping unsupported model texture %zu: %s",i,error.c_str());
             continue;
         }
@@ -2529,6 +2576,11 @@ void drawPlayerCharacter(const Mat4& vp) {
 
 void drawScene(const nexus::VehicleState& state,float steering,
                const nexus::VehicleState& parkedCar) {
+    // Imported car materials change these uniforms; reset them before drawing world meshes.
+    if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
+    if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
+    if (useSpecularColorLocation>=0) glUniform1i(useSpecularColorLocation,0);
+    if (specularColorLocation>=0) glUniform3f(specularColorLocation,0.04f,0.04f,0.04f);
     const Mat4 vp=viewProjection(state);
     carLiftTarget=garagePreview?nullptr:(playerOnFoot?&parkedCar:&state);
     if (garagePreview) {
@@ -2562,7 +2614,7 @@ void drawScene(const nexus::VehicleState& state,float steering,
     setMvp(vp);
     const float progress=nexus::TrackProgressFromZ(state.z);
     const int centerChunk=static_cast<int>(std::floor(progress/nexus::kWorldChunkLengthMeters));
-    const int aheadByQuality[4]={6,12,18,22};
+    const int aheadByQuality[4]={6,10,16,22};
     const int maxAhead=aheadByQuality[std::clamp(graphicsQuality,0,3)];
     for (const WorldChunk& chunk : worldChunks) {
         if (chunk.vao==0 || chunk.segmentIndex==std::numeric_limits<int>::min()) continue;
@@ -2593,6 +2645,10 @@ void drawScene(const nexus::VehicleState& state,float steering,
             }
         }
     }
+    if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
+    if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
+    if (useSpecularColorLocation>=0) glUniform1i(useSpecularColorLocation,0);
+    if (specularColorLocation>=0) glUniform3f(specularColorLocation,0.04f,0.04f,0.04f);
     if (selectedMap==0 && raceSession.phase==nexus::RacePhase::FreeDrive) {
         // Six CC0 GLB car types are reused by scripted city traffic.
         for (const CityTrafficAgent& agent:cityTraffic) {
@@ -2657,12 +2713,14 @@ Vec3 worldSkyColor() {
 }
 
 void updateWorldLighting(float dt) {
-    worldDayNightTimeSeconds=std::fmod(worldDayNightTimeSeconds+std::max(0.0f,dt),600.0f);
-    const float phase=worldDayNightTimeSeconds*(2.0f*kPi/600.0f)+0.5f*kPi;
+    // A complete day should not turn into night during one short play session.
+    constexpr float dayCycleSeconds=1800.0f;
+    worldDayNightTimeSeconds=std::fmod(worldDayNightTimeSeconds+std::max(0.0f,dt),dayCycleSeconds);
+    const float phase=worldDayNightTimeSeconds*(2.0f*kPi/dayCycleSeconds)+0.5f*kPi;
     const float sunHeight=std::max(0.035f,std::sin(phase));
     const float daylight=std::clamp((sunHeight-0.035f)/0.66f,0.0f,1.0f);
     worldNightFactor=1.0f-daylight;
-    worldAmbientStrength=0.105f+0.205f*daylight;
+    worldAmbientStrength=0.16f+0.16f*daylight;
     worldSunDirection=normalize({std::cos(phase),sunHeight,0.28f});
 }
 
@@ -2764,6 +2822,8 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     presentPassLocation=glGetUniformLocation(program,"uPresentPass");
     metallicLocation=glGetUniformLocation(program,"uMetallic");
     roughnessLocation=glGetUniformLocation(program,"uRoughness");
+    specularColorLocation=glGetUniformLocation(program,"uSpecularColor");
+    useSpecularColorLocation=glGetUniformLocation(program,"uUseSpecularColor");
     cameraPositionLocation=glGetUniformLocation(program,"uCameraPosition");
     sunDirectionLocation=glGetUniformLocation(program,"uSunDirection");
     ambientStrengthLocation=glGetUniformLocation(program,"uAmbientStrength");
@@ -2781,6 +2841,8 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     if (graphicsQualityLocation>=0) glUniform1i(graphicsQualityLocation,graphicsQuality);
     if (metallicLocation>=0) glUniform1f(metallicLocation,0.0f);
     if (roughnessLocation>=0) glUniform1f(roughnessLocation,0.82f);
+    if (specularColorLocation>=0) glUniform3f(specularColorLocation,0.04f,0.04f,0.04f);
+    if (useSpecularColorLocation>=0) glUniform1i(useSpecularColorLocation,0);
     if (sunDirectionLocation>=0) glUniform3f(sunDirectionLocation,0.0f,1.0f,0.28f);
     if (ambientStrengthLocation>=0) glUniform1f(ambientStrengthLocation,0.30f);
     if (nightFactorLocation>=0) glUniform1f(nightFactorLocation,0.0f);

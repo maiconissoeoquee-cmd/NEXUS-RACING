@@ -25,7 +25,7 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         gamePreferences=getSharedPreferences("nexus_racing",MODE_PRIVATE);
         savedRegion=Math.max(0,Math.min(2,gamePreferences.getInt("selected_region",0)));
         savedVehicle=Math.max(0,Math.min(2,gamePreferences.getInt("selected_vehicle",0)));
-        savedQuality=Math.max(0,Math.min(3,gamePreferences.getInt("graphics_quality",3)));
+        savedQuality=Math.max(0,Math.min(3,gamePreferences.getInt("graphics_quality",0)));
         // Render the real branded game view before loading JNI or creating OpenGL.
         root=new FrameLayout(this); root.setBackgroundColor(Color.rgb(5,7,13));
         overlay=new NexusOverlay(this,this);
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
         // nativeInit already creates the default track/car; do not duplicate that expensive work.
         if(savedRegion!=0) surface.selectMap(savedRegion);
         if(savedVehicle!=0) surface.selectVehicle(savedVehicle);
-        if(savedQuality!=3) surface.setGraphicsQuality(savedQuality);
+        if(savedQuality!=0) surface.setGraphicsQuality(savedQuality);
         overlay.setEngineStatus("MOTOR 3D PRONTO",true); Log.i(TAG,"NEXUS Racing 3D engine ready");
         int requested=pendingStart; pendingStart=0;
         if(requested==1) surface.startRace(); else if(requested==2) surface.startFreeDrive();
