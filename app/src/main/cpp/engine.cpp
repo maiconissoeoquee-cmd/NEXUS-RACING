@@ -1846,7 +1846,7 @@ void buildTrafficVehicleMeshes() {
 }
 
 void loadImportedCarCpu(int vehicleId, bool releaseGpuResources = true) {
-    if (vehicleId<0 || vehicleId>=kImportedAssetCount) {
+    if (vehicleId<0 || vehicleId>=kImportedCarCount) {
         if (importedCarVehicleId!=vehicleId) {
             if (releaseGpuResources) destroyImportedCarGpu();
             importedCarAsset=nexus::assets::GltfAsset{};
