@@ -954,11 +954,11 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
         if(p<startProgress) continue;
         for(float side:{-1.0f,1.0f}) {
             const float lateral=side*(half+15.0f+static_cast<float>((index*7)%5)*4.0f);
-            const float height=13.0f+static_cast<float>((index*11+(side>0?3:0))%6)*5.0f;
+            const float height=22.0f+static_cast<float>((index*11+(side>0?3:0))%6)*7.0f;
             const int buildingAsset=(index%7==0)?kCityCornerShop:
                                     ((index%3==0)?kCityHighrise:kCityApartment);
             if (appendCityAssetInstance(out,buildingAsset,p,lateral,side,
-                                        28.0f,22.0f,height+4.0f,true)) continue;
+                                        42.0f,34.0f,height+12.0f,true)) continue;
             const int floors=std::max(2,static_cast<int>(height/5.2f));
             const float shade=0.16f+static_cast<float>(index%4)*0.035f;
             const float facadeX=lateral-side*5.07f;

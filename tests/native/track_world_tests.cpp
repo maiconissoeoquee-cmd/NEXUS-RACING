@@ -49,7 +49,8 @@ int main() {
 
     assert(TrackProgressFromZ(10.0f) == 0.0f);
     assert(TrackProgressFromZ(-125.0f) == 125.0f);
-    assert(TrackProgressFromZ(-99999.0f) == kTrackLengthMeters);
+    assert(TrackProgressFromZ(-99999.0f) == 99999.0f);
+    assert(TrackProgressFromZ(-99999.0f) > kTrackLengthMeters);
     assert(TrackProgressFromZ(std::nanf("")) == 0.0f);
 
     const TrackSample curve = SampleTrack(2, 420.0f);
@@ -111,10 +112,20 @@ int main() {
     float clearRoadZ = -18.0f;
     assert(!ResolveCityBuildingCollision(clearRoadX, clearRoadZ));
 
+    // The city facade collision grid continues far beyond the original 5.4 km lap.
+    constexpr float distantBuildingProgress = 18.0f + 2380.0f * 42.0f;
+    const TrackSample distantCity = SampleTrack(0, distantBuildingProgress);
+    const float distantOffset = 26.2f + static_cast<float>((2380 * 7) % 5) * 4.0f;
+    const float distantNormal = std::sqrt(1.0f +
+        distantCity.centerSlopePerProgress * distantCity.centerSlopePerProgress);
+    float distantBuildingX = distantCity.centerX + distantOffset * distantNormal;
+    float distantBuildingZ = -distantBuildingProgress;
+    assert(ResolveCityBuildingCollision(distantBuildingX, distantBuildingZ));
+
     // A car entering a building footprint loses speed and records a collision.
     TrackBounds cityBounds;
     cityBounds.minX = -96.0f; cityBounds.maxX = 96.0f;
-    cityBounds.minZ = -kTrackLengthMeters; cityBounds.maxZ = 0.0f;
+    cityBounds.minZ = -10000000.0f; cityBounds.maxZ = 0.0f;
     cityBounds.cityBuildingCollision = true;
     VehicleState cityCar;
     cityCar.x = city.centerX + 26.2f * cityNormal;
