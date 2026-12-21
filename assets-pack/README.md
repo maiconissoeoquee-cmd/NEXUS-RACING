@@ -1,16 +1,20 @@
-# Pacotes de assets (modelos 3D e icone)
+# Pacotes de assets do NEXUS RACING
 
-Coloque aqui os pacotes `.zip` (ou `.tar.xz` / `.tar.gz`) gerados para o NEXUS RACING,
-por exemplo `nexus-assets-pack.zip`.
+O pacote de cidade + carros é dividido em quatro partes para respeitar o limite de upload do GitHub pelo navegador.
 
-Durante o build no GitHub Actions o passo **"Unpack NEXUS asset packs"** extrai tudo na raiz do
-repositorio, respeitando o layout interno do pacote:
+Envie **as quatro partes sem renomear** para esta pasta:
+- `nexus-racing-city-v12-assets.zip.part-00`
+- `nexus-racing-city-v12-assets.zip.part-01`
+- `nexus-racing-city-v12-assets.zip.part-02`
+- `nexus-racing-city-v12-assets.zip.part-03`
 
-- `app/src/main/assets/models/...`  -> modelos GLB (carros, soldado, armas, cidade)
-- `app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` -> icone do app (carro)
+O script `tools/unpack_asset_packs.sh` junta as partes em ordem, valida o ZIP e extrai o pacote antes da compilação Android.
 
-Se nenhum pacote existir, o jogo continua compilando e usa os modelos procedurais de reserva
-e um icone padrao.
+O pacote instala estes modelos:
+- `models/lamborghini_centenario_lp-770_interior_sdc.glb`
+- `models/fictional_supercar_-_v12_goblin.glb`
+- `models/city/apartment_block.glb`
+- `models/city/highrise.glb`
+- `models/city/corner_shop.glb`
 
-Limite do upload pelo navegador do GitHub: 25 MB por arquivo. Se precisar de mais, divida em
-varios `.zip` (todos sao extraidos).
+Os prédios vêm do Downtown City MegaKit Standard (CC0). Os dois carros são CC BY 4.0 e permanecem com os créditos em `ASSET_CREDITS.md`.

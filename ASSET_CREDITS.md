@@ -9,14 +9,14 @@ This file records third-party assets considered for inclusion. Only assets with 
 - Source: https://sketchfab.com/3d-models/lamborghini-centenario-lp-770-interior-sdc-d679af35b5694301a185c7454a700c73
 - License recorded in the downloaded GLB: CC BY 4.0
 - Attribution: "Lamborghini Centenario LP-770 Interior SDC — SDC PERFORMANCE — CC BY 4.0"
-- Planned use: primary detailed player vehicle, after conversion, optimization, and runtime validation.
+- Runtime use: primary detailed player vehicle. The supplied GLB is included without mesh reduction or texture downscaling.
 
 ### Fictional supercar — V12 Goblin
 - Author: ollitei
 - Source: https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786
 - License recorded in the downloaded GLB: CC BY 4.0
 - Attribution: "Fictional supercar — V12 Goblin — ollitei — CC BY 4.0"
-- Planned use: secondary vehicle and wheel/suspension animation test. The author's model description says it has no interior.
+- Runtime use: secondary detailed player vehicle; named wheel nodes are used for rolling/steering. The importer ignores the large helper shadow plane when calculating model bounds. The author's model description says it has no interior.
 
 ### Car Engine
 - Author: Davetheconqueror
@@ -37,7 +37,7 @@ This file records third-party assets considered for inclusion. Only assets with 
 ### Downtown City MegaKit — Standard FREE version
 - Creator: Quaternius
 - License: CC0 1.0 Universal, as stated in License_Standard.txt inside the supplied ZIP.
-- Planned use: selected city buildings and props. The Standard package is a subset of the creator's larger paid/source package; only files present in the supplied archive are available.
+- Runtime use: apartment block, high-rise and corner shop streamed along the NEXUS city route. The Standard package is a subset of the creator's larger paid/source package; only files present in the supplied archive are available.
 
 ### Kenney City Kit Roads 1.1
 - Creator: Kenney

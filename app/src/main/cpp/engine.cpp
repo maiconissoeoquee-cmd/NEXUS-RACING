@@ -56,7 +56,7 @@ struct ModelSlot {
 };
 
 GLuint program = 0;
-constexpr int kWorldChunkSlots = 10;
+constexpr int kWorldChunkSlots = 24;
 struct WorldChunk { GLuint vao = 0; GLuint vbo = 0; GLsizei vertexCount = 0; int segmentIndex = std::numeric_limits<int>::min(); };
 std::array<WorldChunk, kWorldChunkSlots> worldChunks{};
 GLuint carVao = 0, carVbo = 0;
@@ -66,7 +66,7 @@ GLuint garagePlatformVao = 0, garagePlatformVbo = 0;
 GLuint sceneFramebuffer = 0, sceneColorTexture = 0, sceneDepthBuffer = 0;
 GLuint screenQuadVao = 0, screenQuadVbo = 0;
 int sceneRenderWidth = 0, sceneRenderHeight = 0;
-int graphicsQuality = 2; // 0 low, 1 medium, 2 high, 3 extreme
+int graphicsQuality = 3; // 0 low, 1 medium, 2 high, 3 extreme
 GLint mvpLocation = -1;
 GLint useTextureLocation = -1;
 GLint baseColorSamplerLocation = -1;
@@ -958,7 +958,7 @@ void buildCityProps(std::vector<Vertex>& out,float startProgress,float endProgre
             const int buildingAsset=(index%7==0)?kCityCornerShop:
                                     ((index%3==0)?kCityHighrise:kCityApartment);
             if (appendCityAssetInstance(out,buildingAsset,p,lateral,side,
-                                        10.0f,14.0f,height+4.0f,true)) continue;
+                                        28.0f,22.0f,height+4.0f,true)) continue;
             const int floors=std::max(2,static_cast<int>(height/5.2f));
             const float shade=0.16f+static_cast<float>(index%4)*0.035f;
             const float facadeX=lateral-side*5.07f;
@@ -1683,27 +1683,8 @@ void loadCityAssetsCpu() {
                      imageIndex,kCityAssetPaths[assetId],decodeError.c_str());
                 continue;
             }
-            const int reducedWidth=std::min(256,fullImage.width);
-            const int reducedHeight=std::min(256,fullImage.height);
-            auto& reduced=decodedImages[imageIndex];
-            reduced.width=reducedWidth;
-            reduced.height=reducedHeight;
-            reduced.rgba.resize(static_cast<std::size_t>(reducedWidth)*
-                                static_cast<std::size_t>(reducedHeight)*4u);
-            for (int y=0;y<reducedHeight;++y) {
-                const int sourceY=std::min(fullImage.height-1,
-                    static_cast<int>((static_cast<long long>(y)*fullImage.height)/reducedHeight));
-                for (int x=0;x<reducedWidth;++x) {
-                    const int sourceX=std::min(fullImage.width-1,
-                        static_cast<int>((static_cast<long long>(x)*fullImage.width)/reducedWidth));
-                    const std::size_t sourceOffset=(static_cast<std::size_t>(sourceY)*
-                        static_cast<std::size_t>(fullImage.width)+static_cast<std::size_t>(sourceX))*4u;
-                    const std::size_t targetOffset=(static_cast<std::size_t>(y)*
-                        static_cast<std::size_t>(reducedWidth)+static_cast<std::size_t>(x))*4u;
-                    std::copy_n(fullImage.rgba.data()+sourceOffset,4,reduced.rgba.data()+targetOffset);
-                }
-            }
-        }
+            // Preserve the supplied Downtown base-color texture at its original resolution.
+            decodedImages[imageIndex]=std::move(fullImage);
         for (auto& image:parsed.images) { image.bytes.clear(); image.bytes.shrink_to_fit(); }
         cityAssetDecodedImages[assetId]=std::move(decodedImages);
         cityAssetSources[assetId]=std::move(parsed);
@@ -2431,7 +2412,7 @@ void updateGarageCamera(float dt) {
 }
 
 Mat4 viewProjection(const nexus::VehicleState&) {
-    const float farPlaneByQuality[4]={700.0f,1000.0f,1450.0f,1800.0f};
+    const float farPlaneByQuality[4]={1800.0f,3200.0f,4800.0f,6400.0f};
     const float farPlane=farPlaneByQuality[std::clamp(graphicsQuality,0,3)];
     const Mat4 projection=perspective(65.0f*kPi/180.0f,
         static_cast<float>(surfaceWidth)/static_cast<float>(std::max(1,surfaceHeight)),
@@ -2443,27 +2424,39 @@ void drawDriftSmoke(const Mat4& vp, const nexus::VehicleState& state) {
     if (!state.drifting) return;
     static std::vector<Vertex> smoke;
     smoke.clear();
-    const int smokeCountByQuality[4]={0,3,5,8};
+    const int smokeCountByQuality[4]={8,16,24,32};
     const int smokeCount=smokeCountByQuality[std::clamp(graphicsQuality,0,3)];
-    if (smokeCount==0) return;
-    if (smoke.capacity() < 48) smoke.reserve(48);
+    smoke.reserve(static_cast<std::size_t>(smokeCount)*6u);
+
     const Vec3 forward=forwardVector(state.yaw);
     const Vec3 right=rightVector(state.yaw);
-    const Vec3 rear=add(Vec3{state.x,0.02f,state.z},scale(forward,2.05f));
+    const Vec3 up{0.0f,1.0f,0.0f};
+    // Both rear wheels emit drifting smoke. The game uses -Z as the car's forward direction.
+    const Vec3 rear=sub(Vec3{state.x,0.0f,state.z},scale(forward,2.10f));
     for (int i=0;i<smokeCount;++i) {
-        const float spread=static_cast<float>(i)*0.38f;
-        const Vec3 center=add(rear,add(scale(right,(i%2==0?1.0f:-1.0f)*(0.8f+spread)),
-                                       scale(forward,spread)));
-        const float size=0.35f+spread*0.30f;
-        quad(smoke,{center.x-size,center.y,center.z-size},
-             {center.x+size,center.y,center.z-size},
-             {center.x+size,center.y,center.z+size},
-             {center.x-size,center.y,center.z+size},0.52f,0.55f,0.57f);
+        const float side=(i%2==0)?-1.0f:1.0f;
+        const float phase=std::fmod(animClock*0.82f+static_cast<float>(i/2)*0.23f,1.0f);
+        const Vec3 center=add(rear,add(scale(right,side*(0.82f+phase*0.18f)),
+                                       scale(forward,-phase*0.72f)));
+        Vec3 puff=center;
+        puff.y=0.24f+phase*1.38f;
+        const Vec3 toCamera=normalize(Vec3{smoothedCameraEye.x-puff.x,0.0f,
+                                            smoothedCameraEye.z-puff.z});
+        const Vec3 billboardRight=normalize(cross(up,toCamera));
+        const float size=0.28f+phase*0.62f;
+        const Vec3 r=scale(billboardRight,size);
+        const Vec3 v=scale(up,size*0.82f);
+        const Vec3 a=sub(sub(puff,r),v);
+        const Vec3 b=add(sub(puff,v),r);
+        const Vec3 c=add(add(puff,r),v);
+        const Vec3 d=add(sub(puff,r),v);
+        const float shade=0.43f+phase*0.17f;
+        quad(smoke,a,b,c,d,shade,shade+0.01f,shade+0.025f);
     }
     glBindVertexArray(smokeVao);
-    uploadVertices(smokeVbo, smoke, GL_DYNAMIC_DRAW);
+    uploadVertices(smokeVbo,smoke,GL_DYNAMIC_DRAW);
     setMvp(vp);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(smoke.size()));
+    glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(smoke.size()));
     glBindVertexArray(0);
 }
 void drawPlayer(const Mat4& vp,const nexus::PlayerState& player) {
@@ -2567,7 +2560,7 @@ void drawScene(const nexus::VehicleState& state,float steering,
     setMvp(vp);
     const float progress=nexus::TrackProgressFromZ(state.z);
     const int centerChunk=static_cast<int>(std::floor(progress/nexus::kWorldChunkLengthMeters));
-    const int aheadByQuality[4]={2,4,6,8};
+    const int aheadByQuality[4]={6,12,18,22};
     const int maxAhead=aheadByQuality[std::clamp(graphicsQuality,0,3)];
     for (const WorldChunk& chunk : worldChunks) {
         if (chunk.vao==0 || chunk.segmentIndex==std::numeric_limits<int>::min()) continue;
@@ -2865,7 +2858,7 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                 if (cityFreeRoam) {
                     trackBounds.followTrackCenterline=false;
                     trackBounds.minX=-96.0f; trackBounds.maxX=96.0f;
-                    trackBounds.minZ=-nexus::kTrackLengthMeters; trackBounds.maxZ=0.0f;
+                    trackBounds.minZ=-10000000.0f; trackBounds.maxZ=0.0f;
                     trackBounds.restitution=0.08f;
                     trackBounds.tangentialDamping=0.62f;
                     trackBounds.cityBuildingCollision=true;

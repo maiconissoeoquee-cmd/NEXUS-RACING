@@ -7,6 +7,17 @@ PACK_DIR="$ROOT/assets-pack"
 count=0
 if [ -d "$PACK_DIR" ]; then
   shopt -s nullglob
+  # Reassemble binary parts uploaded through the GitHub web UI (25 MB per-file limit).
+  for first in "$PACK_DIR"/*.zip.part-00; do
+    base="${first%.part-00}"
+    joined="$(mktemp "${TMPDIR:-/tmp}/nexus-assets.XXXXXX.zip")"
+    for part in "$base".part-*; do cat "$part" >> "$joined"; done
+    unzip -tq "$joined"
+    echo "Reassembled and extracting $(basename "$base")"
+    unzip -q -o "$joined" -d "$ROOT"
+    rm -f "$joined"
+    count=$((count+1))
+  done
   for f in "$PACK_DIR"/*.zip; do
     echo "Extraindo $f"; unzip -q -o "$f" -d "$ROOT"; count=$((count+1))
   done
