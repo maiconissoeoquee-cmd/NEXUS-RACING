@@ -23,8 +23,11 @@
 #include "player_controller.h"
 #include "traffic_signal.h"
 #include "weapon_system.h"
+#include "upgrade_system.h"
+#include "ramp_system.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "NEXUS", __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "NEXUS", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "NEXUS", __VA_ARGS__)
 
 namespace {
@@ -41,6 +44,15 @@ struct ImportedGpuMesh {
     float wheelPivot[3]{};
     float metallic=0.0f;
     float roughness=0.82f;
+    int bodyPart=0;            // 0 normal, 1 perna esquerda, 2 perna direita (soldado)
+};
+struct ModelSlot {
+    nexus::assets::GltfAsset asset;
+    bool cpuReady=false;
+    bool attempted=false;
+    bool uploadFailed=false;
+    std::vector<ImportedGpuMesh> meshes;
+    std::vector<GLuint> textures;
 };
 
 GLuint program = 0;
@@ -161,6 +173,36 @@ std::vector<Vertex> wheelVertices;
 std::vector<Vertex> garageFloorVertices;
 std::chrono::steady_clock::time_point previousFrame;
 
+// ---- Soldado, armas, upgrades e rampas ----
+ModelSlot soldierSlot;
+ModelSlot weaponSlot;
+int weaponSlotType=-1;
+int selectedWeapon=0;
+nexus::WeaponProfile weaponProfile{};
+std::array<nexus::WeaponState,nexus::kWeaponTypeCount> weaponBank{};
+nexus::UpgradeState upgradeState{};
+int upgradeVersion=0;
+float animClock=0.0f;
+float soldierRecoil=0.0f;
+nexus::RampField rampField{};
+nexus::AirborneState airState{};
+std::vector<Vertex> rampVertices;
+GLuint rampVao=0, rampVbo=0;
+int rampDrawCount=0;
+bool rampMeshDirty=true;
+float jumpTimer=0.0f;
+float carLiftY=0.0f;
+float carLiftPitch=0.0f;
+const nexus::VehicleState* carLiftTarget=nullptr;
+constexpr const char* kWeaponModelPaths[nexus::kWeaponTypeCount]={
+    "models/arsenal/bren_mk_2.glb","models/arsenal/gewehr_43.glb",
+    "models/arsenal/low_poly_mp40-gun_for_mobile__indie_games.glb"
+};
+// Direcao do cano no espaco do modelo -> yaw para apontar para -Z (frente do jogador).
+constexpr float kWeaponBarrelYaw[nexus::kWeaponTypeCount]={kPi,kPi*0.5f,kPi};
+constexpr float kWeaponHoldLength[nexus::kWeaponTypeCount]={1.05f,1.08f,0.62f};
+void destroySlotGpu(ModelSlot& slot);
+
 void destroyImportedCarGpu();
 void destroySceneFramebuffer();
 void cylinderX(std::vector<Vertex>& out,Vec3 center,float radius,float width,float r,float g,float blue);
@@ -202,6 +244,12 @@ Mat4 rotationY(float angle) {
     Mat4 m=identity();
     const float c=std::cos(angle), s=std::sin(angle);
     m.v[0]=c; m.v[2]=s; m.v[8]=-s; m.v[10]=c;
+    return m;
+}
+Mat4 rotationZ(float angle) {
+    Mat4 m=identity();
+    const float c=std::cos(angle), s=std::sin(angle);
+    m.v[0]=c; m.v[1]=s; m.v[4]=-s; m.v[5]=c;
     return m;
 }
 Mat4 multiply(const Mat4& a, const Mat4& b) {
@@ -254,7 +302,9 @@ Mat4 carModelMatrix(const nexus::VehicleState& state) {
     roll.v[4]=-sr; roll.v[5]=cr;
 
     Mat4 pitch=identity();
-    const float cp=std::cos(state.bodyPitch), sp=std::sin(state.bodyPitch);
+    const bool lifted=(&state==carLiftTarget);
+    const float pitchAngle=state.bodyPitch+(lifted?carLiftPitch:0.0f);
+    const float cp=std::cos(pitchAngle), sp=std::sin(pitchAngle);
     pitch.v[5]=cp; pitch.v[6]=sp;
     pitch.v[9]=-sp; pitch.v[10]=cp;
 
@@ -265,7 +315,7 @@ Mat4 carModelMatrix(const nexus::VehicleState& state) {
 
     Mat4 m=multiply(multiply(multiply(yaw,roll),pitch),vehicleScale);
     m.v[12]=state.x;
-    m.v[13]=0.0f;
+    m.v[13]=lifted?carLiftY:0.0f;
     m.v[14]=state.z;
     return m;
 }
@@ -481,6 +531,61 @@ Vec3 trackPoint(int trackId, float progress, float lateral, float y) {
     return {sample.centerX+right.x*lateral,y,-progress+right.z*lateral};
 }
 
+void pushRampTri(std::vector<Vertex>& out,Vec3 a,Vec3 b,Vec3 c,float r,float g,float bl) {
+    out.push_back({a.x,a.y,a.z,r,g,bl});
+    out.push_back({b.x,b.y,b.z,r,g,bl});
+    out.push_back({c.x,c.y,c.z,r,g,bl});
+}
+void appendRampMesh(std::vector<Vertex>& out,const nexus::Ramp& ramp) {
+    const float fx=std::sin(ramp.yaw), fz=-std::cos(ramp.yaw);
+    const float rx=std::cos(ramp.yaw), rz=std::sin(ramp.yaw);
+    auto P=[&](float u,float v,float y)->Vec3 {
+        return {ramp.x+fx*u+rx*v, y, ramp.z+fz*u+rz*v};
+    };
+    const float hw=ramp.width*0.5f, L=ramp.length, H=ramp.height;
+    const int strips=6;
+    for(int i=0;i<strips;++i) {
+        const float u0=L*static_cast<float>(i)/strips, u1=L*static_cast<float>(i+1)/strips;
+        const float h0=H*u0/L+0.02f, h1=H*u1/L+0.02f;
+        const bool yellow=(i%2)==0;
+        const float r=yellow?1.0f:0.10f, g=yellow?0.78f:0.10f, b=yellow?0.08f:0.12f;
+        pushRampTri(out,P(u0,-hw,h0),P(u0,hw,h0),P(u1,hw,h1),r,g,b);
+        pushRampTri(out,P(u0,-hw,h0),P(u1,hw,h1),P(u1,-hw,h1),r,g,b);
+    }
+    // laterais
+    pushRampTri(out,P(0,-hw,0),P(L,-hw,0),P(L,-hw,H),0.32f,0.33f,0.36f);
+    pushRampTri(out,P(0,hw,0),P(L,hw,0),P(L,hw,H),0.32f,0.33f,0.36f);
+    // parede traseira
+    pushRampTri(out,P(L,-hw,0),P(L,hw,0),P(L,hw,H),0.14f,0.14f,0.16f);
+    pushRampTri(out,P(L,-hw,0),P(L,hw,H),P(L,-hw,H),0.14f,0.14f,0.16f);
+    // faixa neon no labio
+    pushRampTri(out,P(L-0.35f,-hw,H+0.03f),P(L-0.35f,hw,H+0.03f),P(L,hw,H+0.03f),0.10f,0.95f,1.0f);
+    pushRampTri(out,P(L-0.35f,-hw,H+0.03f),P(L,hw,H+0.03f),P(L,-hw,H+0.03f),0.10f,0.95f,1.0f);
+}
+// Monta (apenas CPU) as rampas do mapa/modo atual; o envio para a GPU ocorre no thread GL.
+void layoutRamps() {
+    rampField=nexus::RampField{};
+    const bool freeCity=selectedMap==0 && raceSession.phase==nexus::RacePhase::FreeDrive;
+    const float cityProgress[4]={140.0f,300.0f,460.0f,620.0f};
+    const float cityLateral[4]={-6.0f,6.0f,-6.0f,6.0f};
+    const float circuitProgress[5]={900.0f,1800.0f,2700.0f,3600.0f,4500.0f};
+    const float circuitLateral[5]={-5.5f,5.5f,-5.5f,5.5f,-5.5f};
+    const int n=freeCity?4:5;
+    for(int i=0;i<n;++i) {
+        const float progress=freeCity?cityProgress[i]:circuitProgress[i];
+        const float lateral=freeCity?cityLateral[i]:circuitLateral[i];
+        const nexus::TrackSample sample=nexus::SampleTrack(selectedMap,progress);
+        const Vec3 base=trackPoint(selectedMap,progress,lateral,0.0f);
+        nexus::Ramp ramp;
+        ramp.x=base.x; ramp.z=base.z;
+        ramp.yaw=std::atan(sample.centerSlopePerProgress);
+        ramp.length=10.0f; ramp.width=4.6f; ramp.height=1.9f;
+        nexus::RampAdd(rampField,ramp);
+    }
+    rampVertices.clear();
+    for(int i=0;i<rampField.count;++i) appendRampMesh(rampVertices,rampField.ramps[i]);
+    rampMeshDirty=true;
+}
 void resetCityAgents() {
     for (int i=0;i<kCityTrafficCount;++i) {
         CityTrafficAgent& agent=cityTraffic[static_cast<std::size_t>(i)];
@@ -545,10 +650,39 @@ int activeTrainingTargets() {
     for(const TrainingTarget& target:trainingTargets) if(target.active) ++count;
     return count;
 }
+void refreshWeaponProfile() {
+    nexus::WeaponUpgradeLevels levels;
+    levels.damage=nexus::UpgradeLevel(upgradeState,nexus::kUpgradeWeaponDamage);
+    levels.magazine=nexus::UpgradeLevel(upgradeState,nexus::kUpgradeWeaponMagazine);
+    levels.reload=nexus::UpgradeLevel(upgradeState,nexus::kUpgradeWeaponReload);
+    weaponProfile=nexus::MakeWeaponProfile(selectedWeapon,levels);
+}
+void applyUpgradeScale() {
+    const nexus::CarUpgradeScale scale=nexus::CarScaleFor(upgradeState);
+    nexus::SetVehicleUpgradeScale({scale.acceleration,scale.maxSpeed,scale.grip,scale.brake});
+}
+void resetWeaponBank() {
+    selectedWeapon=std::clamp(selectedWeapon,0,nexus::kWeaponTypeCount-1);
+    for(int i=0;i<nexus::kWeaponTypeCount;++i) {
+        nexus::WeaponUpgradeLevels levels;
+        levels.damage=nexus::UpgradeLevel(upgradeState,nexus::kUpgradeWeaponDamage);
+        levels.magazine=nexus::UpgradeLevel(upgradeState,nexus::kUpgradeWeaponMagazine);
+        levels.reload=nexus::UpgradeLevel(upgradeState,nexus::kUpgradeWeaponReload);
+        nexus::ResetWeaponWithProfile(weaponBank[static_cast<std::size_t>(i)],
+            nexus::MakeWeaponProfile(i,levels),nexus::WeaponStartingReserve(i));
+    }
+    refreshWeaponProfile();
+    weaponState=weaponBank[static_cast<std::size_t>(selectedWeapon)];
+}
+void awardCredits(int amount) {
+    nexus::AddCredits(upgradeState,amount);
+    ++upgradeVersion;
+}
 void fireTrainingRifle() {
     if(!playerOnFoot || selectedMap!=0 ||
        raceSession.phase!=nexus::RacePhase::FreeDrive || paused) return;
-    if(!nexus::TryFireWeapon(weaponState)) return;
+    if(!nexus::TryFireWeaponEx(weaponState,weaponProfile)) return;
+    soldierRecoil=std::max(0.25f,weaponProfile.recoil);
     const Vec3 forward=forwardVector(playerState.yaw);
     TrainingTarget* best=nullptr;
     float bestAlong=std::numeric_limits<float>::max();
@@ -558,16 +692,17 @@ void fireTrainingRifle() {
         const float dz=target.z-playerState.z;
         const float along=dx*forward.x+dz*forward.z;
         const float side=std::fabs(dx*forward.z-dz*forward.x);
-        if(along<=0.0f || along>65.0f || side>1.45f || along>=bestAlong) continue;
+        if(along<=0.0f || along>weaponProfile.range || side>1.45f || along>=bestAlong) continue;
         bestAlong=along;
         best=&target;
     }
     if(best) {
-        best->health-=34;
+        best->health-=weaponProfile.damage;
         if(best->health<=0) {
             best->health=0;
             best->active=false;
             ++trainingTargetsHit;
+            awardCredits(100);
         }
     }
 }
@@ -1467,6 +1602,11 @@ void destroyGpuResources() {
     if (smokeVbo) glDeleteBuffers(1, &smokeVbo);
     if (garagePlatformVbo) glDeleteBuffers(1, &garagePlatformVbo);
     destroyImportedCarGpu();
+    destroySlotGpu(soldierSlot);
+    destroySlotGpu(weaponSlot);
+    if (rampVao) glDeleteVertexArrays(1,&rampVao);
+    if (rampVbo) glDeleteBuffers(1,&rampVbo);
+    rampVao=rampVbo=0; rampDrawCount=0; rampMeshDirty=true;
     for (auto& trafficMesh:trafficVehicleMeshes) {
         if (trafficMesh.vao) glDeleteVertexArrays(1,&trafficMesh.vao);
         if (trafficMesh.vbo) glDeleteBuffers(1,&trafficMesh.vbo);
@@ -1976,6 +2116,252 @@ void drawImportedShowcaseAsset(const Mat4& vp) {
     drawImportedMeshes(vp,importedShowcaseModelMatrix(),0.0f);
 }
 
+void destroySlotGpu(ModelSlot& slot) {
+    for (ImportedGpuMesh& mesh:slot.meshes) {
+        if (mesh.vao) glDeleteVertexArrays(1,&mesh.vao);
+        if (mesh.vbo) glDeleteBuffers(1,&mesh.vbo);
+        if (mesh.ebo) glDeleteBuffers(1,&mesh.ebo);
+    }
+    slot.meshes.clear();
+    for (GLuint& texture:slot.textures) {
+        if (texture) glDeleteTextures(1,&texture);
+        texture=0;
+    }
+    slot.textures.clear();
+    slot.uploadFailed=false;
+}
+
+
+bool uploadSlotGpu(ModelSlot& slot) {
+    if (!slot.cpuReady) return false;
+    if (!slot.meshes.empty()) return true;
+    if (slot.asset.primitives.empty()) {
+        LOGE("Imported model GLB contains no renderable triangle primitives");
+        return false;
+    }
+    std::vector<bool> requiredImages(slot.asset.images.size(),false);
+    for (const auto& material:slot.asset.materials) {
+        if (material.baseColorTexture<0 ||
+            static_cast<std::size_t>(material.baseColorTexture)>=slot.asset.textures.size()) continue;
+        const int imageIndex=slot.asset.textures[
+            static_cast<std::size_t>(material.baseColorTexture)].imageIndex;
+        if (imageIndex>=0 && static_cast<std::size_t>(imageIndex)<requiredImages.size())
+            requiredImages[static_cast<std::size_t>(imageIndex)]=true;
+    }
+    slot.textures.assign(slot.asset.images.size(),0);
+    for (std::size_t i=0;i<slot.asset.images.size();++i) {
+        if (!requiredImages[i]) continue;
+        const auto& image=slot.asset.images[i];
+        if (image.bytes.empty()) continue;
+        nexus::assets::DecodedImage decoded;
+        std::string error;
+        if (!nexus::assets::DecodeImageRgba(image.bytes.data(),image.bytes.size(),&decoded,&error)) {
+            LOGE("Skipping unsupported model texture %zu: %s",i,error.c_str());
+            continue;
+        }
+        GLuint texture=0;
+        glGenTextures(1,&texture);
+        if (!texture) continue;
+        glBindTexture(GL_TEXTURE_2D,texture);
+        glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,decoded.width,decoded.height,0,
+                     GL_RGBA,GL_UNSIGNED_BYTE,decoded.rgba.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+        if (glGetError()!=GL_NO_ERROR) {
+            glDeleteTextures(1,&texture);
+            continue;
+        }
+        slot.textures[i]=texture;
+    }
+    for (const auto& primitive:slot.asset.primitives) {
+        if (primitive.vertices.empty() || primitive.indices.empty() ||
+            primitive.indices.size()>static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+            destroySlotGpu(slot);
+            LOGE("Skipping imported model: invalid primitive buffers");
+            return false;
+        }
+        float color[4]={0.72f,0.74f,0.78f,1.0f};
+        float metallic=0.0f, roughness=0.82f;
+        GLuint texture=0;
+        if (primitive.materialIndex<slot.asset.materials.size()) {
+            const auto& material=slot.asset.materials[primitive.materialIndex];
+            color[0]=material.baseColor[0];
+            color[1]=material.baseColor[1];
+            color[2]=material.baseColor[2];
+            color[3]=material.baseColor[3];
+            metallic=material.metallic;
+            roughness=material.roughness;
+            if (material.baseColorTexture>=0 &&
+                static_cast<std::size_t>(material.baseColorTexture)<slot.asset.textures.size()) {
+                const int imageIndex=slot.asset.textures[static_cast<std::size_t>(material.baseColorTexture)].imageIndex;
+                if (imageIndex>=0 && static_cast<std::size_t>(imageIndex)<slot.textures.size())
+                    texture=slot.textures[static_cast<std::size_t>(imageIndex)];
+            }
+        }
+        std::vector<ImportedVertex> vertices;
+        vertices.reserve(primitive.vertices.size());
+        for (const auto& source:primitive.vertices) {
+            vertices.push_back({source.position[0],source.position[1],source.position[2],
+                                color[0],color[1],color[2],source.uv0[0],source.uv0[1],
+                                source.normal[0],source.normal[1],source.normal[2]});
+        }
+        ImportedGpuMesh mesh;
+        mesh.texture=texture;
+        mesh.metallic=std::clamp(metallic,0.0f,1.0f);
+        mesh.roughness=std::clamp(roughness,0.045f,1.0f);
+        mesh.indexCount=static_cast<GLsizei>(primitive.indices.size());
+        const char* wheelNodeNames[4] = {
+            "car_wheel_FL","car_wheel_FR","car_wheel_BL","car_wheel_BR"
+        };
+        for (int wheel=0;wheel<4;++wheel) {
+            if (primitive.nodeName.find(wheelNodeNames[wheel])==std::string::npos) continue;
+            const auto pivot=std::find_if(slot.asset.nodes.begin(),slot.asset.nodes.end(),
+                [&](const nexus::assets::GltfNodeInfo& node) {
+                    return node.name==wheelNodeNames[wheel];
+                });
+            if (pivot!=slot.asset.nodes.end()) {
+                mesh.wheelIndex=wheel;
+                mesh.wheelPivot[0]=pivot->worldMatrix[12];
+                mesh.wheelPivot[1]=pivot->worldMatrix[13];
+                mesh.wheelPivot[2]=pivot->worldMatrix[14];
+            }
+            break;
+        }
+        {
+            const bool legL=primitive.nodeName.find("soldier_leg_L")!=std::string::npos;
+            const bool legR=primitive.nodeName.find("soldier_leg_R")!=std::string::npos;
+            if (legL || legR) {
+                mesh.bodyPart=legL?1:2;
+                float sumX=0.0f,sumZ=0.0f,maxY=-1.0e9f;
+                for (const auto& v:primitive.vertices) {
+                    sumX+=v.position[0]; sumZ+=v.position[2];
+                    maxY=std::max(maxY,v.position[1]);
+                }
+                const float n=static_cast<float>(primitive.vertices.size());
+                mesh.wheelPivot[0]=sumX/n; mesh.wheelPivot[1]=maxY; mesh.wheelPivot[2]=sumZ/n;
+            }
+        }
+        glGenVertexArrays(1,&mesh.vao);
+        glGenBuffers(1,&mesh.vbo);
+        glGenBuffers(1,&mesh.ebo);
+        if (!mesh.vao || !mesh.vbo || !mesh.ebo) {
+            if (mesh.vao) glDeleteVertexArrays(1,&mesh.vao);
+            if (mesh.vbo) glDeleteBuffers(1,&mesh.vbo);
+            if (mesh.ebo) glDeleteBuffers(1,&mesh.ebo);
+            destroySlotGpu(slot);
+            return false;
+        }
+        glBindVertexArray(mesh.vao);
+        glBindBuffer(GL_ARRAY_BUFFER,mesh.vbo);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(vertices.size()*sizeof(ImportedVertex)),
+                     vertices.data(),GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,mesh.ebo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(primitive.indices.size()*sizeof(std::uint32_t)),
+                     primitive.indices.data(),GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(0));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(3*sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(6*sizeof(float)));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3,3,GL_FLOAT,GL_FALSE,sizeof(ImportedVertex),reinterpret_cast<void*>(8*sizeof(float)));
+        glBindVertexArray(0);
+        if (glGetError()!=GL_NO_ERROR) {
+            glDeleteVertexArrays(1,&mesh.vao);
+            glDeleteBuffers(1,&mesh.vbo);
+            glDeleteBuffers(1,&mesh.ebo);
+            destroySlotGpu(slot);
+            LOGE("GPU upload failed for imported model primitive");
+            return false;
+        }
+        slot.meshes.push_back(mesh);
+    }
+    LOGI("Imported model GPU upload complete: %zu mesh primitives",slot.meshes.size());
+    return !slot.meshes.empty();
+}
+
+
+void drawSlotMeshes(const ModelSlot& slot,const Mat4& vp,const Mat4& baseModel,float steering,float swing) {
+    glUniform1i(useTextureLocation,0);
+    for (const ImportedGpuMesh& mesh:slot.meshes) {
+        if (!mesh.vao) continue;
+        if (mesh.texture) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D,mesh.texture);
+            glUniform1i(useTextureLocation,1);
+        } else {
+            glUniform1i(useTextureLocation,0);
+        }
+        Mat4 meshModel=baseModel;
+        if (mesh.wheelIndex>=0) {
+            const Vec3 pivot{mesh.wheelPivot[0],mesh.wheelPivot[1],mesh.wheelPivot[2]};
+            const float steerAngle=mesh.wheelIndex<2?steering*0.39f:0.0f;
+            const Mat4 pivotTransform=multiply(translation(pivot.x,pivot.y,pivot.z),
+                multiply(rotationY(steerAngle),
+                    multiply(rotationX(wheelRotationAngle),
+                             translation(-pivot.x,-pivot.y,-pivot.z))));
+            meshModel=multiply(baseModel,pivotTransform);        } else if (mesh.bodyPart!=0) {
+            const Vec3 pivot{mesh.wheelPivot[0],mesh.wheelPivot[1],mesh.wheelPivot[2]};
+            const float angle=mesh.bodyPart==1?swing:-swing;
+            const Mat4 legTransform=multiply(translation(pivot.x,pivot.y,pivot.z),
+                multiply(rotationX(angle),translation(-pivot.x,-pivot.y,-pivot.z)));
+            meshModel=multiply(baseModel,legTransform);
+        }
+        setMvpWithModel(multiply(vp,meshModel),meshModel);
+        if (metallicLocation>=0) glUniform1f(metallicLocation,mesh.metallic);
+        if (roughnessLocation>=0) glUniform1f(roughnessLocation,mesh.roughness);
+        glBindVertexArray(mesh.vao);
+        glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
+    }
+    glUniform1i(useTextureLocation,0);
+    glBindVertexArray(0);
+}
+
+
+bool loadSlotCpu(ModelSlot& slot,const char* path) {
+    slot.attempted=true;
+    slot.cpuReady=false;
+    slot.asset=nexus::assets::GltfAsset{};
+    std::vector<std::uint8_t> bytes;
+    if (!readAndroidAsset(path,&bytes)) {
+        LOGI("Optional GLB asset not packaged: %s; using fallback",path);
+        return false;
+    }
+    std::string error;
+    if (!nexus::assets::LoadGlbFromMemory(bytes.data(),bytes.size(),&slot.asset,&error)) {
+        LOGE("GLB rejected (%s): %s",path,error.c_str());
+        slot.asset=nexus::assets::GltfAsset{};
+        return false;
+    }
+    slot.cpuReady=true;
+    LOGI("GLB parsed (%s): %zu primitives",path,slot.asset.primitives.size());
+    return true;
+}
+void ensureSlotGpu(ModelSlot& slot) {
+    if (slot.cpuReady && slot.meshes.empty() && !slot.uploadFailed) {
+        if (!uploadSlotGpu(slot)) slot.uploadFailed=true;
+    }
+}
+void ensureSoldierModel() {
+    if (!soldierSlot.attempted) loadSlotCpu(soldierSlot,"models/player/soldier.glb");
+    ensureSlotGpu(soldierSlot);
+}
+void ensureWeaponModel() {
+    const int wanted=std::clamp(selectedWeapon,0,nexus::kWeaponTypeCount-1);
+    if (weaponSlotType!=wanted) {
+        destroySlotGpu(weaponSlot);
+        weaponSlot=ModelSlot{};
+        weaponSlotType=wanted;
+        loadSlotCpu(weaponSlot,kWeaponModelPaths[wanted]);
+    }
+    ensureSlotGpu(weaponSlot);
+}
+
 void setMvp(const Mat4& mvp) {
     glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v);
     const Mat4 model=identity();
@@ -2090,9 +2476,66 @@ void drawPlayer(const Mat4& vp,const nexus::PlayerState& player) {
     glBindVertexArray(0);
 }
 
+void drawRamps(const Mat4& vp) {
+    if (!rampVao || rampDrawCount<=0) return;
+    glUniform1i(useTextureLocation,0);
+    setMvp(vp);
+    glBindVertexArray(rampVao);
+    glDrawArrays(GL_TRIANGLES,0,rampDrawCount);
+    glBindVertexArray(0);
+}
+
+void drawPlayerCharacter(const Mat4& vp) {
+    ensureSoldierModel();
+    if (soldierSlot.meshes.empty()) {
+        drawPlayer(vp,playerState);
+        drawWeapon(vp,playerState);
+        return;
+    }
+    const nexus::PlayerState& p=playerState;
+    const float sp=std::clamp(p.speed/5.2f,0.0f,1.0f);
+    const float phase=p.walkPhase;
+    const bool reloading=weaponState.reloading;
+    const float recoil=soldierRecoil;
+    const float bob=std::fabs(std::sin(phase))*0.05f*sp+std::sin(animClock*1.9f)*0.006f*(1.0f-sp);
+    const float lean=-0.12f*sp-0.04f*recoil-(reloading?0.10f:0.0f);
+    const float sway=std::sin(phase)*0.045f*sp;
+    const float twist=std::sin(phase)*0.10f*sp;
+    const Mat4 root=multiply(translation(p.x,bob,p.z),rotationY(p.yaw));
+    const Mat4 pivot=multiply(translation(0.0f,0.9f,0.0f),
+        multiply(rotationY(twist),multiply(rotationX(lean),
+        multiply(rotationZ(sway),translation(0.0f,-0.9f,0.0f)))));
+    const Mat4 body=multiply(root,pivot);
+    // GLB: origem no centro, 1,90 m de altura, olhando para +Z. O motor usa -Z como frente.
+    const Mat4 soldierModel=multiply(body,multiply(rotationY(kPi),translation(0.0f,0.954f,0.0f)));
+    drawSlotMeshes(soldierSlot,vp,soldierModel,0.0f,std::sin(phase)*0.75f*sp);
+
+    ensureWeaponModel();
+    if (weaponSlot.meshes.empty() || !weaponSlot.asset.hasBounds) {
+        drawWeapon(vp,playerState);
+        return;
+    }
+    const int type=std::clamp(selectedWeapon,0,nexus::kWeaponTypeCount-1);
+    const auto& bmin=weaponSlot.asset.boundsMin;
+    const auto& bmax=weaponSlot.asset.boundsMax;
+    const float sx=bmax[0]-bmin[0], sy=bmax[1]-bmin[1], sz=bmax[2]-bmin[2];
+    const float longest=std::max(0.001f,std::max(sx,std::max(sy,sz)));
+    const float fit=kWeaponHoldLength[type]/longest;
+    Mat4 uniformScale=identity();
+    uniformScale.v[0]=uniformScale.v[5]=uniformScale.v[10]=fit;
+    const Mat4 centered=translation(-(bmin[0]+sx*0.5f),-(bmin[1]+sy*0.5f),-(bmin[2]+sz*0.5f));
+    const float recoilPitch=recoil*0.07f+(reloading?-0.45f:0.0f);
+    const Mat4 hold=multiply(translation(0.20f,reloading?1.02f:1.12f,-0.28f+recoil*0.08f+(reloading?0.07f:0.0f)),
+        multiply(rotationX(recoilPitch),multiply(rotationY(kWeaponBarrelYaw[type]),
+        multiply(uniformScale,centered))));
+    const Mat4 weaponModel=multiply(body,hold);
+    drawSlotMeshes(weaponSlot,vp,weaponModel,0.0f,0.0f);
+}
+
 void drawScene(const nexus::VehicleState& state,float steering,
                const nexus::VehicleState& parkedCar) {
     const Mat4 vp=viewProjection(state);
+    carLiftTarget=garagePreview?nullptr:(playerOnFoot?&parkedCar:&state);
     if (garagePreview) {
         glUniform1i(useTextureLocation,0);
         setMvp(vp);
@@ -2134,6 +2577,7 @@ void drawScene(const nexus::VehicleState& state,float steering,
         glDrawArrays(GL_TRIANGLES,0,chunk.vertexCount);
     }
 
+    drawRamps(vp);
     const nexus::VehicleState& visibleCar=playerOnFoot?parkedCar:state;
     const float visibleSteering=playerOnFoot?0.0f:steering;
     if (cameraMode!=2) {
@@ -2196,10 +2640,7 @@ void drawScene(const nexus::VehicleState& state,float steering,
         }
     }
     drawTrainingTargets(vp);
-    if(playerOnFoot) {
-        drawPlayer(vp,playerState);
-        drawWeapon(vp,playerState);
-    }
+    if(playerOnFoot) drawPlayerCharacter(vp);
     glUniform1i(useTextureLocation,0);
     glBindVertexArray(0);
     drawDriftSmoke(vp,state);
@@ -2252,6 +2693,7 @@ void applyWorldLightingUniforms() {
 }
 
 void resetVehicleAtTrackStart() {
+    nexus::ResetAirborne(airState); jumpTimer=0.0f; carLiftY=0.0f; carLiftPitch=0.0f;
     const nexus::TrackSample start=nexus::SampleTrack(selectedMap,0.0f);
     vehicleState=nexus::VehicleState{};
     vehicleState.x=start.centerX;
@@ -2343,7 +2785,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     buildTrafficVehicleMeshes();
     resetCityAgents();
     resetTrainingTargets();
-    nexus::ResetWeapon(weaponState);
+    resetWeaponBank();
     buildCar();
     buildWheelMesh();
     buildPlayerMesh(playerVertices,0.0f);
@@ -2356,6 +2798,7 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         !createMesh(weaponVao,weaponVbo,weaponVertices,GL_STATIC_DRAW) ||
         !createMesh(wheelVao,wheelVbo,wheelVertices,GL_STATIC_DRAW) ||
         !createMesh(smokeVao,smokeVbo,{},GL_DYNAMIC_DRAW) ||
+        !createMesh(rampVao,rampVbo,{},GL_DYNAMIC_DRAW) ||
         !createMesh(garagePlatformVao,garagePlatformVbo,garageFloorVertices,GL_STATIC_DRAW) ||
         !syncWorldChunks(0.0f)) {
         LOGE("Unable to initialize scene mesh buffers");
@@ -2364,6 +2807,11 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     }
     if (importedCarCpuReady && importedCarVehicleId==selectedVehicle)
         uploadImportedCarGpu();
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        applyUpgradeScale();
+        layoutRamps();
+    }
     applyMapSky();
     previousFrame=std::chrono::steady_clock::now();
     LOGI("NEXUS Racing 3D scene initialized");
@@ -2383,18 +2831,25 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
     previousFrame=now;
     dt=std::clamp(dt,0.0f,0.05f);
     updateWorldLighting(dt);
+    animClock+=dt;
+    soldierRecoil=std::max(0.0f,soldierRecoil-dt*6.0f);
     nexus::VehicleState stateSnapshot;
     nexus::VehicleState parkedCarSnapshot;
     float steeringSnapshot=0.0f;
     {
         std::lock_guard<std::mutex> lock(stateMutex);
+        if (rampMeshDirty && rampVao) {
+            updateMesh(rampVao,rampVbo,rampVertices,GL_STATIC_DRAW);
+            rampDrawCount=static_cast<int>(rampVertices.size());
+            rampMeshDirty=false;
+        }
         if (!paused) {
             if (raceSession.phase==nexus::RacePhase::Countdown) {
                 nexus::UpdateRaceSession(raceSession,dt,false);
             } else if (raceSession.phase==nexus::RacePhase::Running ||
                        raceSession.phase==nexus::RacePhase::FreeDrive) {
                 if (playerOnFoot && raceSession.phase==nexus::RacePhase::FreeDrive) {
-                    nexus::TickWeapon(weaponState,dt);
+                    nexus::TickWeaponEx(weaponState,weaponProfile,dt);
                     nexus::StepPlayer(playerState,playerInput,dt,selectedMap);
                     playerInput.lookDelta=0.0f;
                     buildPlayerMesh(playerVertices,playerState.walkPhase);
@@ -2419,7 +2874,26 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                     trackBounds.roadHalfWidthMeters=
                         nexus::GetTrackDefinition(selectedMap).roadHalfWidthMeters;
                 }
-                nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt,trackBounds);
+                if (airState.airborne) {
+                    nexus::DriveInput airInput=driveInput;
+                    airInput.throttle=0.0f; airInput.brake=0.0f; airInput.handbrake=0.0f;
+                    airInput.steering*=0.15f;
+                    nexus::StepVehicle(vehicleState,airInput,selectedVehicle,dt,trackBounds);
+                } else {
+                    nexus::StepVehicle(vehicleState,driveInput,selectedVehicle,dt,trackBounds);
+                }
+                {
+                    const float groundY=nexus::RampFieldHeight(rampField,vehicleState.x,vehicleState.z);
+                    nexus::StepAirborne(airState,groundY,vehicleState.speed,dt);
+                    if (airState.airborne) jumpTimer+=dt;
+                    if (airState.justLanded) {
+                        if (jumpTimer>0.7f) awardCredits(50);
+                        vehicleState.speed*=1.0f-std::min(0.25f,airState.landingImpact*0.02f);
+                        jumpTimer=0.0f;
+                    }
+                    carLiftY=airState.y;
+                    carLiftPitch=airState.pitch;
+                }
                 if (cityFreeRoam) {
                     updateCityAgents(dt);
                     buildPlayerMesh(playerVertices,cityWalkerPhase);
@@ -2440,8 +2914,9 @@ Java_com_nexus_racing_NativeRenderer_nativeFrame(JNIEnv*,jclass) {
                     wheelRotationAngle+vehicleState.speed*dt/0.43f,2.0f*kPi);
                 nexus::UpdateRaceSession(raceSession,dt,lapCompleted);
                 completedLaps=raceSession.completedLaps;
-                if (lapCompleted) LOGI("Track lap completed: %d",completedLaps);
+                if (lapCompleted) { LOGI("Track lap completed: %d",completedLaps); awardCredits(250); }
                 if (raceSession.phase==nexus::RacePhase::Finished) {
+                    awardCredits(500);
                     paused=true;
                     driveInput=nexus::DriveInput{};
                 }
@@ -2520,7 +2995,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeReloadWeapon(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);
     if(playerOnFoot && selectedMap==0 && raceSession.phase==nexus::RacePhase::FreeDrive)
-        nexus::BeginWeaponReload(weaponState);
+        nexus::BeginWeaponReloadEx(weaponState,weaponProfile);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeExitVehicle(JNIEnv*,jclass) {
@@ -2556,6 +3031,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSelectMap(JNIEnv*,jclass,jint mapId) 
         raceSession=nexus::RaceSession{};
         playerOnFoot=false; playerInput=nexus::PlayerInput{};
         resetVehicleAtTrackStart();
+        layoutRamps();
     }
     invalidateWorldChunks();
     if (!syncWorldChunks(0.0f)) {
@@ -2653,6 +3129,7 @@ Java_com_nexus_racing_NativeRenderer_nativeStartRace(JNIEnv*,jclass) {
     playerOnFoot=false; playerInput=nexus::PlayerInput{};
     completedLaps=0;
     nexus::StartRace(raceSession,3);
+    layoutRamps();
     paused=false;
 }
 extern "C" JNIEXPORT void JNICALL
@@ -2660,10 +3137,11 @@ Java_com_nexus_racing_NativeRenderer_nativeStartFreeDrive(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(stateMutex);
     resetVehicleAtTrackStart();
     playerOnFoot=false; playerInput=nexus::PlayerInput{};
-    nexus::ResetWeapon(weaponState);
+    resetWeaponBank();
     resetTrainingTargets();
     completedLaps=0;
     nexus::StartFreeDrive(raceSession);
+    layoutRamps();
     paused=false;
 }
 extern "C" JNIEXPORT void JNICALL
@@ -2675,7 +3153,7 @@ Java_com_nexus_racing_NativeRenderer_nativeSetPaused(JNIEnv*,jclass,jboolean val
 }
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
-    float values[20]{};
+    float values[26]{};
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         values[0]=playerOnFoot?0.0f:vehicleState.speed*3.6f;
@@ -2698,8 +3176,76 @@ Java_com_nexus_racing_NativeRenderer_nativeGetTelemetry(JNIEnv* env,jclass) {
         values[17]=static_cast<float>(weaponState.magazine);
         values[18]=static_cast<float>(weaponState.reserveAmmo);
         values[19]=static_cast<float>(activeTrainingTargets());
+        values[20]=static_cast<float>(selectedWeapon);
+        values[21]=static_cast<float>(upgradeState.credits);
+        values[22]=static_cast<float>(upgradeVersion);
+        values[23]=airState.airborne?1.0f:0.0f;
+        values[24]=weaponState.reloading?1.0f:0.0f;
+        values[25]=static_cast<float>(weaponProfile.magazineCapacity);
     }
-    jfloatArray result=env->NewFloatArray(20);
-    if (result) env->SetFloatArrayRegion(result,0,20,values);
+    jfloatArray result=env->NewFloatArray(26);
+    if (result) env->SetFloatArrayRegion(result,0,26,values);
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeSelectWeapon(JNIEnv*,jclass,jint weaponId) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    const int safe=std::clamp(static_cast<int>(weaponId),0,nexus::kWeaponTypeCount-1);
+    if (safe==selectedWeapon) return;
+    weaponBank[static_cast<std::size_t>(selectedWeapon)]=weaponState;
+    selectedWeapon=safe;
+    refreshWeaponProfile();
+    weaponState=weaponBank[static_cast<std::size_t>(selectedWeapon)];
+    LOGI("Selected weapon: %s",nexus::WeaponName(safe));
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeBuyUpgrade(JNIEnv*,jclass,jint kind) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    if (!nexus::BuyUpgrade(upgradeState,static_cast<int>(kind))) return JNI_FALSE;
+    ++upgradeVersion;
+    applyUpgradeScale();
+    refreshWeaponProfile();
+    return JNI_TRUE;
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeLoadUpgrades(JNIEnv* env,jclass,jstring text) {
+    if (!text) return;
+    const char* chars=env->GetStringUTFChars(text,nullptr);
+    if (!chars) return;
+    std::lock_guard<std::mutex> lock(stateMutex);
+    nexus::UpgradeState loaded;
+    if (nexus::DeserializeUpgrades(chars,&loaded)) {
+        upgradeState=loaded;
+        applyUpgradeScale();
+        refreshWeaponProfile();
+    }
+    env->ReleaseStringUTFChars(text,chars);
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeGetUpgradeSave(JNIEnv* env,jclass) {
+    char buffer[128];
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        if (nexus::SerializeUpgrades(upgradeState,buffer,static_cast<int>(sizeof(buffer)))<0) buffer[0]='\0';
+    }
+    return env->NewStringUTF(buffer);
+}
+// [creditos, arma selecionada, (nivel, custo) x 6 upgrades visiveis]
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_nexus_racing_NativeRenderer_nativeGetUpgradeInfo(JNIEnv* env,jclass) {
+    jint values[14]{};
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        values[0]=upgradeState.credits;
+        values[1]=selectedWeapon;
+        for (int kind=0;kind<6;++kind) {
+            const int level=nexus::UpgradeLevel(upgradeState,kind);
+            values[2+kind*2]=level;
+            values[3+kind*2]=nexus::UpgradeCost(kind,level);
+        }
+    }
+    jintArray result=env->NewIntArray(14);
+    if (result) env->SetIntArrayRegion(result,0,14,values);
     return result;
 }
