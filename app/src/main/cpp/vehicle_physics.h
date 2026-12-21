@@ -67,6 +67,9 @@ struct VehicleState {
 // are sanitized before integration. Bounds represent the drivable region.
 void StepVehicle(VehicleState& state, const DriveInput& input, int vehicleId,
                  float dt, const TrackBounds& bounds = TrackBounds{});
+// Multiplicadores de upgrade (motor/pneus/freios). Padrao 1.0 = carro de fabrica.
+struct VehicleUpgradeScale { float acceleration = 1.0f; float maxSpeed = 1.0f; float grip = 1.0f; float brake = 1.0f; };
+void SetVehicleUpgradeScale(const VehicleUpgradeScale& scale);
 VehicleTuning TuningForVehicle(int vehicleId);
 float MaxSpeedForVehicle(int vehicleId);
 

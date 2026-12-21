@@ -30,7 +30,8 @@ add_test(NAME track_world_tests COMMAND track_world_tests)
 
 add_executable(gltf_asset_tests
     gltf_asset_tests.cpp
-    ../../app/src/main/cpp/gltf_asset.cpp)
+    ../../app/src/main/cpp/gltf_asset.cpp
+    ../../app/src/main/cpp/asset_uri.cpp)
 target_include_directories(gltf_asset_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(gltf_asset_tests PRIVATE -UNDEBUG)
 add_test(NAME gltf_asset_tests COMMAND gltf_asset_tests)
@@ -62,3 +63,22 @@ add_executable(asset_uri_tests asset_uri_tests.cpp ../../app/src/main/cpp/asset_
 target_include_directories(asset_uri_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(asset_uri_tests PRIVATE -UNDEBUG)
 add_test(NAME asset_uri_tests COMMAND asset_uri_tests)
+
+add_executable(weapon_catalog_tests weapon_catalog_tests.cpp ../../app/src/main/cpp/weapon_system.cpp)
+target_include_directories(weapon_catalog_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(weapon_catalog_tests PRIVATE -UNDEBUG)
+add_test(NAME weapon_catalog_tests COMMAND weapon_catalog_tests)
+
+add_executable(upgrade_system_tests
+    upgrade_system_tests.cpp
+    ../../app/src/main/cpp/upgrade_system.cpp
+    ../../app/src/main/cpp/vehicle_physics.cpp
+    ../../app/src/main/cpp/track_world.cpp)
+target_include_directories(upgrade_system_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(upgrade_system_tests PRIVATE -UNDEBUG)
+add_test(NAME upgrade_system_tests COMMAND upgrade_system_tests)
+
+add_executable(ramp_system_tests ramp_system_tests.cpp ../../app/src/main/cpp/ramp_system.cpp)
+target_include_directories(ramp_system_tests PRIVATE ../../app/src/main/cpp)
+target_compile_options(ramp_system_tests PRIVATE -UNDEBUG)
+add_test(NAME ramp_system_tests COMMAND ramp_system_tests)

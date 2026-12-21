@@ -153,7 +153,7 @@ void ResolveBoundaryCollision(VehicleState& state, const TrackBounds& rawBounds)
 
 } // namespace
 
-VehicleTuning TuningForVehicle(int vehicleId) {
+static VehicleTuning BaseTuningForVehicle(int vehicleId) {
     switch (vehicleId) {
         case 1: // lighter performance coupe: quick turn-in and stronger tire grip
             return {1370.0f, 78.0f, 19.5f, 32.0f, 2.55f, 0.54f, 1.10f, 0.49f, 0.51f, 1.58f, 2.35f, 0.80f};
@@ -162,6 +162,22 @@ VehicleTuning TuningForVehicle(int vehicleId) {
         default: // balanced sport sedan
             return {1550.0f, 72.0f, 18.5f, 31.0f, 2.78f, 0.56f, 1.03f, 0.47f, 0.56f, 1.64f, 2.15f, 0.84f};
     }
+}
+
+static VehicleUpgradeScale gUpgradeScale;
+
+void SetVehicleUpgradeScale(const VehicleUpgradeScale& scale) {
+    auto clampScale = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.5f, 2.0f) : 1.0f; };
+    gUpgradeScale = {clampScale(scale.acceleration), clampScale(scale.maxSpeed), clampScale(scale.grip), clampScale(scale.brake)};
+}
+
+VehicleTuning TuningForVehicle(int vehicleId) {
+    VehicleTuning t = BaseTuningForVehicle(vehicleId);
+    t.accelerationMps2 *= gUpgradeScale.acceleration;
+    t.maxSpeedMps *= gUpgradeScale.maxSpeed;
+    t.tireGrip *= gUpgradeScale.grip;
+    t.brakeDecelerationMps2 *= gUpgradeScale.brake;
+    return t;
 }
 
 float MaxSpeedForVehicle(int vehicleId) {

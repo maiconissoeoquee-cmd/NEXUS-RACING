@@ -11,7 +11,9 @@ add_library(nexus_engine SHARED
     gltf_texture.cpp
     player_controller.cpp
     traffic_signal.cpp
-    weapon_system.cpp)
+    weapon_system.cpp
+    upgrade_system.cpp
+    ramp_system.cpp)
 target_compile_features(nexus_engine PRIVATE cxx_std_17)
 target_compile_options(nexus_engine PRIVATE -Wall -Wextra -Werror=return-type)
 
