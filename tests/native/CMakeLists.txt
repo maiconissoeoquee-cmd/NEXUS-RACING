@@ -30,7 +30,8 @@ add_test(NAME track_world_tests COMMAND track_world_tests)
 
 add_executable(gltf_asset_tests
     gltf_asset_tests.cpp
-    ../../app/src/main/cpp/gltf_asset.cpp)
+    ../../app/src/main/cpp/gltf_asset.cpp
+    ../../app/src/main/cpp/asset_uri.cpp)
 target_include_directories(gltf_asset_tests PRIVATE ../../app/src/main/cpp)
 target_compile_options(gltf_asset_tests PRIVATE -UNDEBUG)
 add_test(NAME gltf_asset_tests COMMAND gltf_asset_tests)
