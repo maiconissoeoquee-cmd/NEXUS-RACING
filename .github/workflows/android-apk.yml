@@ -66,7 +66,7 @@ jobs:
                   if end > len(data):
                       raise SystemExit(f"Truncated GLB chunk: {path}")
                   if chunk_type == 0x4E4F534A:
-                      document = json.loads(data[offset:end].rstrip(b" \\0").decode("utf-8"))
+                      document = json.loads(data[offset:end].rstrip(b" ").decode("utf-8"))
                   offset = end
               if document is None:
                   raise SystemExit(f"GLB JSON chunk missing: {path}")
