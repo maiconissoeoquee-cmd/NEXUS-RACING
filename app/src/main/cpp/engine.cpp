@@ -115,6 +115,7 @@ std::array<TrafficVehicleGpuMesh,kTrafficCarCount> trafficVehicleMeshes{};
 std::array<nexus::assets::GltfAsset,kCityAssetCount> cityAssetSources{};
 std::array<std::vector<nexus::assets::DecodedImage>,kCityAssetCount> cityAssetDecodedImages{};
 std::array<bool,kCityAssetCount> cityAssetReady{};
+bool cpuAssetsPrepared = false;
 constexpr int kWeaponShowcaseCount = 3;
 constexpr int kImportedAssetCount = kImportedCarCount + kWeaponShowcaseCount;
 constexpr const char* kImportedAssetPaths[kImportedAssetCount] = {
@@ -1811,10 +1812,10 @@ void buildTrafficVehicleMeshes() {
     }
 }
 
-void loadImportedCarCpu(int vehicleId) {
+void loadImportedCarCpu(int vehicleId, bool releaseGpuResources = true) {
     if (vehicleId<0 || vehicleId>=kImportedAssetCount) {
         if (importedCarVehicleId!=vehicleId) {
-            destroyImportedCarGpu();
+            if (releaseGpuResources) destroyImportedCarGpu();
             importedCarAsset=nexus::assets::GltfAsset{};
             importedCarCpuReady=false;
             importedCarVehicleId=vehicleId;
@@ -1825,7 +1826,7 @@ void loadImportedCarCpu(int vehicleId) {
     if (importedCarCpuReady && importedCarVehicleId==vehicleId) return;
     if (importedCarAttemptedVehicleId==vehicleId) return;
 
-    destroyImportedCarGpu();
+    if (releaseGpuResources) destroyImportedCarGpu();
     importedCarAsset=nexus::assets::GltfAsset{};
     importedCarCpuReady=false;
     importedCarVehicleId=vehicleId;
@@ -2703,6 +2704,24 @@ Java_com_nexus_racing_NativeRenderer_nativeSetAssetManager(JNIEnv* env,jclass,jo
     androidAssetManager=manager ? AAssetManager_fromJava(env,manager) : nullptr;
     if (!androidAssetManager) LOGE("Android AssetManager bridge unavailable");
 }
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nexus_racing_NativeRenderer_nativePrepareAssets(JNIEnv* env,jclass,jobject manager,jint vehicleId) {
+    if (cpuAssetsPrepared) return JNI_TRUE;
+    AAssetManager* assetManager = manager ? AAssetManager_fromJava(env,manager) : nullptr;
+    if (!assetManager) {
+        LOGE("Background GLB preparation could not acquire Android AssetManager");
+        return JNI_FALSE;
+    }
+    androidAssetManager = assetManager;
+    LOGI("Background GLB preparation started (vehicle %d)",static_cast<int>(vehicleId));
+    // This stage performs file I/O, GLB parsing and texture decoding only. It deliberately
+    // skips GPU destruction/upload so it is safe to run before an EGL context exists.
+    loadImportedCarCpu(static_cast<int>(vehicleId),false);
+    loadCityAssetsCpu();
+    cpuAssetsPrepared = true;
+    LOGI("Background GLB preparation finished");
+    return JNI_TRUE;
+}
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
     // onSurfaceCreated can run again after EGL context loss; rebuild all GL objects.
@@ -2775,8 +2794,12 @@ Java_com_nexus_racing_NativeRenderer_nativeInit(JNIEnv*,jclass) {
         raceSession=nexus::RaceSession{};
         playerOnFoot=false; playerState=nexus::PlayerState{}; playerInput=nexus::PlayerInput{};
     }
-    loadImportedCarCpu(selectedVehicle);
-    loadCityAssetsCpu();
+    if (!cpuAssetsPrepared) {
+        loadImportedCarCpu(selectedVehicle);
+        loadCityAssetsCpu();
+        cpuAssetsPrepared = true;
+    }
+    // These operations create OpenGL buffers and therefore stay on the GL render thread.
     buildTrafficVehicleMeshes();
     resetCityAgents();
     resetTrainingTargets();

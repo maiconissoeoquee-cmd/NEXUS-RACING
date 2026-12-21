@@ -23,6 +23,7 @@ final class NativeRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceChanged(GL10 gl,int width,int height) { nativeResize(width,height); }
     @Override public void onDrawFrame(GL10 gl) { nativeFrame(); }
     static native void nativeSetAssetManager(AssetManager manager);
+    static native boolean nativePrepareAssets(AssetManager manager,int vehicleId);
     static native void nativeInit();
     static native boolean nativeIsInitialized();
     static native void nativeResize(int width,int height);

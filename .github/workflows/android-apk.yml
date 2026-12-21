@@ -149,8 +149,23 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             test -n "$(adb shell pm path com.nexus.racing)"
             adb shell am start -W -n com.nexus.racing/.MainActivity
-            sleep 8
             test -n "$(adb shell pidof com.nexus.racing)"
+            READY=0
+            for attempt in $(seq 1 45); do
+              adb logcat -d > /tmp/nexus-racing-logcat.txt
+              if grep -q 'NEXUS Racing 3D scene initialized' /tmp/nexus-racing-logcat.txt; then
+                READY=1
+                break
+              fi
+              if grep -Eq 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed|Unable to initialize scene mesh buffers' /tmp/nexus-racing-logcat.txt; then
+                break
+              fi
+              sleep 2
+            done
             adb logcat -d > /tmp/nexus-racing-logcat.txt
-            grep -q 'NEXUS Racing 3D scene initialized' /tmp/nexus-racing-logcat.txt
-            ! grep -Eq 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed' /tmp/nexus-racing-logcat.txt
+            if [ "$READY" -ne 1 ]; then
+              echo 'ERROR: Native 3D scene did not become ready within 90 seconds.'
+              adb logcat -d -s NexusStartup:I NEXUS:I NEXUS:W NEXUS:E AndroidRuntime:E
+              exit 1
+            fi
+            ! grep -Eq 'FATAL EXCEPTION|UnsatisfiedLinkError|SIGSEGV|Shader compilation failed|Program link failed|Unable to initialize scene mesh buffers' /tmp/nexus-racing-logcat.txt

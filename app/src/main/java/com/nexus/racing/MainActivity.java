@@ -42,17 +42,24 @@ public final class MainActivity extends Activity implements NexusOverlay.Listene
     }
 
     private void preloadNativeRenderer() {
+        if (overlay != null) overlay.setEngineStatus("LENDO MODELOS 3D E TEXTURAS...",false);
         new Thread(() -> {
             Throwable failure=null;
-            try { Class.forName("com.nexus.racing.NativeRenderer",true,getClassLoader()); }
-            catch(Throwable error) { failure=error; }
+            try {
+                Class.forName("com.nexus.racing.NativeRenderer",true,getClassLoader());
+                if (!NativeRenderer.nativePrepareAssets(getAssets(),savedVehicle))
+                    throw new IllegalStateException("O pré-carregamento dos modelos 3D não foi concluído");
+            } catch(Throwable error) { failure=error; }
             final Throwable result=failure;
             runOnUiThread(() -> {
                 if(isFinishing()||isDestroyed()||root==null) return;
                 if(result!=null) {
                     startupFailed=true; Log.e(TAG,"Failed to load native renderer",result);
                     overlay.setEngineStatus("FALHA AO CARREGAR O MOTOR 3D",false);
-                } else attachGameSurface();
+                } else {
+                    overlay.setEngineStatus("MODELOS PRONTOS — MONTANDO A CIDADE 3D...",false);
+                    attachGameSurface();
+                }
             });
         },"Nexus-Native-Library-Loader").start();
     }
