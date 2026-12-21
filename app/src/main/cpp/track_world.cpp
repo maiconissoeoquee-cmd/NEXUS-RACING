@@ -69,7 +69,7 @@ TrackSample SampleTrack(int trackId, float progressMeters) {
 
 float TrackProgressFromZ(float worldZ) {
     if (!std::isfinite(worldZ)) return 0.0f;
-    return std::clamp(-worldZ, 0.0f, kTrackLengthMeters);
+    return std::clamp(-worldZ, 0.0f, 10000000.0f);
 }
 
 float TrackLateralOffset(int trackId, float worldX, float worldZ) {
@@ -85,8 +85,7 @@ bool ResolveCityBuildingCollision(float& worldX, float& worldZ) {
     const int nearest = static_cast<int>(std::lround((progress - 18.0f) / 42.0f));
     for (int index = std::max(0, nearest - 1); index <= nearest + 1; ++index) {
         const float buildingProgress = 18.0f + static_cast<float>(index) * 42.0f;
-        if (buildingProgress > kTrackLengthMeters ||
-            std::fabs(progress - buildingProgress) > 8.2f) continue;
+        if (std::fabs(progress - buildingProgress) > 8.2f) continue;
         const float buildingOffset = 26.2f + static_cast<float>((index * 7) % 5) * 4.0f;
         const float currentLateral = TrackLateralOffset(0, worldX, worldZ);
         for (float side : {-1.0f, 1.0f}) {

@@ -185,7 +185,10 @@ bool VisitNode(const cgltf_data* data, const cgltf_node* node,
     std::memcpy(info.worldMatrix,world,sizeof(world));
     info.hasMesh=node->mesh!=nullptr;
     output->nodes.push_back(std::move(info));
-    if (node->mesh) {
+    // Ignore helper shadow planes: they are not part of the car and can dwarf the body bounds.
+    const bool helperShadow=node->name &&
+        (std::strstr(node->name,"shadow")!=nullptr || std::strstr(node->name,"Shadow")!=nullptr);
+    if (node->mesh && !helperShadow) {
         for (cgltf_size i=0;i<node->mesh->primitives_count;++i)
             if (!AppendPrimitive(data,node,world,node->mesh->primitives[i],output,error)) return false;
     }
